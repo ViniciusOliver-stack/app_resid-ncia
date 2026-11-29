@@ -1,12 +1,20 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { api, errorMessage, type Charge, type PaymentMethod } from '../api.ts';
+import { api, errorMessage, type Charge, type ComprovanteReading, type PaymentMethod } from '../api.ts';
 import { useMembers } from '../members.tsx';
 import { capFirst, centsToInput, formatBRL, formatDate, methodLabel, monthLabel, parseBRL, todayIso } from '../money.ts';
 import { Alert, Button, Field, Modal, MoneyField, Select, cx } from '../ui.tsx';
+import { ComprovanteNotes, ScanButton, useScanEnabled } from './Proof.tsx';
 
 type Mode = 'auto' | 'manual' | 'credit' | 'useCredit';
 
 /** Quando é: "Novembro de 2026" para conta fixa; "Compra" (com o vencimento, se houver) para compra. */
+/** Observação do pagamento a partir do comprovante lido (para quem, e a mensagem do pagador). */
+function comprovanteNote(r: ComprovanteReading | undefined): string | null {
+  if (!r) return null;
+  const text = [r.recipientName ? `Para ${r.recipientName}` : '', r.description ?? ''].filter(Boolean).join(' — ');
+  return text ? text.slice(0, 200) : null;
+}
+
 export function chargeWhen(c: Charge): string {
   if (c.competence) return capFirst(monthLabel(c.competence));
   return c.dueDate ? `Compra, vence ${formatDate(c.dueDate)}` : 'Compra';
@@ -35,6 +43,8 @@ export function PayModal({ preselect, onClose, onPaid }: {
   const [picked, setPicked] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const scanOn = useScanEnabled();
+  const [comprovante, setComprovante] = useState<ComprovanteReading>();
 
   useEffect(() => {
     Promise.all([api.openCharges(), api.balances()]).then(([open, balances]) => {
@@ -105,12 +115,34 @@ export function PayModal({ preselect, onClose, onPaid }: {
       if (mode === 'useCredit') {
         await api.useCredit(allocations().map(({ chargeId, amountCents }) => ({ chargeId, amountCents })));
       } else {
-        await api.pay({ amountCents, method, paidAt, mode, allocations: mode === 'manual' ? allocations() : [] });
+        await api.pay({
+          amountCents, method, paidAt, mode, allocations: mode === 'manual' ? allocations() : [],
+          note: comprovanteNote(comprovante), attachmentId: comprovante?.attachmentId ?? null,
+        });
       }
       onPaid();
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
+    }
+  };
+
+  /** Preenche o pagamento com o que o comprovante disse; se um único item em aberto tem exatamente esse valor, já escolhe ele. */
+  const applyComprovante = (r: ComprovanteReading) => {
+    setComprovante(r);
+    setError('');
+    if (r.method) setMethod(r.method);
+    if (r.paidOn) setPaidAt(r.paidOn);
+    if (r.amountCents) {
+      setAmount(centsToInput(r.amountCents));
+      setAmountTouched(true);
+      const matches = rows.filter((x) => x.share.userId === me.id && x.share.remainingCents === r.amountCents);
+      if (matches.length === 1) {
+        setMode('manual');
+        setPicked({ [`${matches[0]!.charge.id}:${me.id}`]: centsToInput(r.amountCents) });
+      } else if (mode === 'useCredit') {
+        changeMode('auto');
+      }
     }
   };
 
@@ -135,6 +167,15 @@ export function PayModal({ preselect, onClose, onPaid }: {
             </label>
           ))}
         </fieldset>
+
+        {scanOn && mode !== 'useCredit' && (
+          <div className="space-y-2 rounded-2xl border border-dashed border-line p-3">
+            <ScanButton<ComprovanteReading> label={comprovante ? 'Ler outro comprovante' : 'Preencher com a foto do comprovante'} kind="comprovante" block onRead={applyComprovante} onError={setError} />
+            {comprovante ? <ComprovanteNotes reading={comprovante} /> : (
+              <p className="text-xs text-zinc-500">Pix, transferência ou pagamento de boleto. A foto fica guardada como comprovante, visível para todos.</p>
+            )}
+          </div>
+        )}
 
         {mode !== 'useCredit' && (
           <MoneyField

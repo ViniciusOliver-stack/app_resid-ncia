@@ -20,6 +20,7 @@ type ChargeRow = {
   archived_at: string | null;
   created_by: number;
   created_at: string;
+  attachment_id: number | null;
 };
 
 const CHARGE_SELECT = `
@@ -55,6 +56,7 @@ export type ChargeView = {
   status: 'paga' | 'pendente' | 'vencida';
   archived: boolean;
   createdBy: number;
+  attachmentId: number | null;
   tags: TagView[];
   shares: ChargeShareView[];
 };
@@ -84,7 +86,7 @@ export async function viewCharges(rows: ChargeRow[]): Promise<ChargeView[]> {
     return {
       id: r.id, kind: r.kind, recurringId: r.recurring_id, competence: r.competence, title: r.title,
       description: r.description, icon: r.icon, totalCents: r.total_cents, paidCents, store: r.store_name,
-      dueDate: r.due_date, archived: r.archived_at !== null, createdBy: r.created_by, shares: own,
+      dueDate: r.due_date, archived: r.archived_at !== null, createdBy: r.created_by, attachmentId: r.attachment_id, shares: own,
       tags: tagRows.filter((t) => t.charge_id === r.id).map((t) => ({ id: t.id, name: t.name, color: t.color })),
       status: settled ? 'paga' : r.due_date && r.due_date < now ? 'vencida' : 'pendente',
     };

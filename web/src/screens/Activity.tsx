@@ -1,5 +1,5 @@
 import {
-  AlertTriangle, Archive, Ban, Check, CreditCard, HandCoins, History, KeyRound, LogIn, MessageSquare, PackagePlus, PackageX, ReceiptText, ScanLine, Pencil, Plus, Receipt, ShieldCheck,
+  AlertTriangle, Archive, Ban, Check, CreditCard, HandCoins, History, KeyRound, LogIn, MessageSquare, PackagePlus, PackageX, Paperclip, ReceiptText, ScanLine, Pencil, Plus, Receipt, ShieldCheck,
   ShoppingCart, Tag, Trash2, Undo2, UserCog, Wallet, type LucideIcon,
 } from 'lucide-react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
@@ -87,6 +87,8 @@ export function describe(e: ActivityEvent, who: (id: number | null | undefined) 
     case 'pantry.stock': return { icon: PackagePlus, tone: 'green', text: <>colocou <B>{str(d, 'product')}</B> no estoque{num(d, 'priceCents') > 0 && <> por {formatBRL(num(d, 'priceCents'))}</>}{d.vr === true && ', pago com VR'}</> };
     case 'pantry.scan': return { icon: ScanLine, tone: 'blue', text: <>leu uma nota de mercado por foto ({num(d, 'photos')} {num(d, 'photos') === 1 ? 'foto' : 'fotos'}, {num(d, 'items')} itens)</> };
     case 'pantry.receipt': return { icon: ReceiptText, tone: 'green', text: <>lançou uma nota de mercado: {num(d, 'count')} itens{num(d, 'totalCents') > 0 && <>, {formatBRL(num(d, 'totalCents'))}</>}{d.vr === true && ', pago com VR'}</> };
+    case 'finance.scan': return { icon: ScanLine, tone: 'blue', text: <>leu {str(d, 'kind') === 'boleto' ? 'um boleto' : 'um comprovante'} por foto{num(d, 'amountCents') > 0 && <> ({formatBRL(num(d, 'amountCents'))})</>}</> };
+    case 'charge.attach': return { icon: Paperclip, tone: 'green', text: <>anexou o boleto de <B>{str(d, 'title')}</B></> };
     case 'pantry.low': return { icon: AlertTriangle, tone: 'orange', text: <>marcou <B>{str(d, 'product')}</B> como acabando{d.addedToList === true && ' e já foi para a lista'}</> };
     case 'pantry.finished': return { icon: PackageX, tone: 'red', text: <>marcou <B>{str(d, 'product')}</B> como acabou (durou {days(num(d, 'durationDays'))}){d.addedToList === true && ' e foi para a lista'}</> };
     case 'pantry.restore': return { icon: Undo2, tone: 'zinc', text: <>desfez o "acabou" de <B>{str(d, 'product')}</B></> };

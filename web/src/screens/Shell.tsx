@@ -1,5 +1,5 @@
 import {
-  Bell, HandCoins, History, Home, LogOut, MoreHorizontal, Package, Receipt, ShieldCheck, ShoppingCart, Users, UtensilsCrossed, Wallet, WifiOff, X, type LucideIcon,
+  Bell, HandCoins, History, Home, ListChecks, LogOut, MoreHorizontal, Package, Receipt, ShieldCheck, ShoppingCart, Users, UtensilsCrossed, Wallet, WifiOff, X, type LucideIcon,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type Me, type Member } from '../api.ts';
@@ -9,7 +9,7 @@ import { ensureRegistered } from '../push.ts';
 import { Avatar, cx } from '../ui.tsx';
 import { Activity } from './Activity.tsx';
 import { TrafficLights } from './Auth.tsx';
-import { Bills } from './Bills.tsx';
+import { Bills, BillsRegistry } from './Bills.tsx';
 import { Notices } from './Notices.tsx';
 import { Overview } from './Overview.tsx';
 import { Pantry } from './Pantry.tsx';
@@ -24,7 +24,8 @@ type Tab = { id: string; label: string; short?: string; icon: LucideIcon; adminO
 
 const MODULES: Tab[] = [
   { id: 'overview', label: 'Visão geral', short: 'Início', icon: Home },
-  { id: 'bills', label: 'Contas fixas', short: 'Contas', icon: Receipt },
+  { id: 'bills', label: 'Contas do mês', short: 'Contas', icon: Receipt },
+  { id: 'registry', label: 'Contas cadastradas', short: 'Cadastro', icon: ListChecks },
   { id: 'purchases', label: 'Compras da casa', short: 'Compras', icon: Package },
   { id: 'settle', label: 'Acerto', icon: HandCoins },
   { id: 'vr', label: 'VR', icon: Wallet },
@@ -172,6 +173,7 @@ export function Shell({ user, onUserChange, onSignOut }: { user: Me; onUserChang
             <ErrorBoundary key={active} label={current.label}>
               {active === 'overview' ? <Overview onNavigate={go} />
                 : active === 'bills' ? <Bills />
+                : active === 'registry' ? <BillsRegistry />
                 : active === 'purchases' ? <Purchases />
                 : active === 'settle' ? <Settle />
                 : active === 'vr' ? <Vr />

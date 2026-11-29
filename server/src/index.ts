@@ -6,11 +6,13 @@ import { flushPushes } from './services/push.ts';
 import { purgeOldNotifications, runAlerts } from './services/alerts.ts';
 import { purgeExpiredSessions } from './security/session.ts';
 import { purgeOldRateLimits } from './http.ts';
+import { purgeOrphanAttachments } from './services/attachments.ts';
 
 async function housekeeping(): Promise<void> {
   try {
     await purgeExpiredSessions();
     await purgeOldRateLimits();
+    await purgeOrphanAttachments();
   } catch (err) {
     console.error('Falha na limpeza periódica:', err);
   }

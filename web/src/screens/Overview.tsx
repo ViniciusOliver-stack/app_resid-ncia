@@ -259,7 +259,7 @@ const Calm = ({ children }: { children: ReactNode }) => (
 function GettingStarted({ isAdmin, onNavigate }: { isAdmin: boolean; onNavigate: Go }) {
   const steps: { icon: LucideIcon; title: string; hint: string; tab: string; show: boolean }[] = [
     { icon: Users, title: 'Cadastre os moradores', hint: 'Crie o acesso de cada pessoa e gere a senha inicial.', tab: 'users', show: isAdmin },
-    { icon: Receipt, title: 'Cadastre as contas fixas', hint: 'Aluguel, condomínio, internet e o que se repete todo mês.', tab: 'bills', show: isAdmin },
+    { icon: Receipt, title: 'Cadastre as contas fixas', hint: 'Aluguel, condomínio, internet e o que se repete todo mês.', tab: 'registry', show: isAdmin },
     { icon: Wallet, title: 'Cadastre o seu cartão de VR', hint: 'Com o dia e o valor da recarga.', tab: 'vr', show: true },
     { icon: UtensilsCrossed, title: 'Monte a despensa', hint: 'Adicione o que a casa já tem e comece a lista de compras.', tab: 'pantry', show: true },
   ];

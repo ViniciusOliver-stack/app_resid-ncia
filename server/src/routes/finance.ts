@@ -10,6 +10,9 @@ import {
   recalcCharge, registerPayment, releaseCharge, setChargeTags, storeId, useCredit, viewCharges,
 } from '../services/finance.ts';
 import { formatBRL } from '../money.ts';
+import { linkAttachment, storeAttachment } from '../services/attachments.ts';
+import { documentReadingEnabled, readBoleto, readComprovante } from '../services/documents.ts';
+import { scanLimit } from '../services/gemini.ts';
 import { notify } from '../services/notify.ts';
 
 export const finance = new Hono<Env>();
@@ -52,6 +55,55 @@ const sharesInput = z.union([
 
 const tagIds = z.array(z.number().int().positive()).max(8);
 
+// ───────────── Boleto e comprovante por foto
+
+const photo = z.object({
+  image: z.object({
+    mime: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+    data: z.string().min(100).max(1_400_000).regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Imagem inválida.'),
+  }),
+});
+
+/** A leitura por foto está ligada neste servidor? (a tela esconde os botões quando não está) */
+finance.get('/scan/status', (c) => c.json({ enabled: documentReadingEnabled() }));
+
+/** Lê o boleto/conta e guarda a foto (ainda sem ligação). Nada vira cobrança até a pessoa conferir e salvar. */
+finance.post('/scan/boleto', async (c) => {
+  if (!documentReadingEnabled()) throw new AppError(503, 'scan_disabled', 'A leitura por foto não está configurada neste servidor.');
+  const user = c.get('user');
+  const { image } = await parseBody(c, photo);
+  await scanLimit(user.id);
+  const reading = await readBoleto(image);
+  const attachmentId = await storeAttachment('boleto', image.data, user.id);
+  await audit(user.id, 'finance.scan', attachmentId, { kind: 'boleto', amountCents: reading.amountCents, fromCode: reading.fromCode });
+  return c.json({ ...reading, attachmentId });
+});
+
+/** Lê o comprovante e guarda a foto (ainda sem ligação). */
+finance.post('/scan/comprovante', async (c) => {
+  if (!documentReadingEnabled()) throw new AppError(503, 'scan_disabled', 'A leitura por foto não está configurada neste servidor.');
+  const user = c.get('user');
+  const { image } = await parseBody(c, photo);
+  await scanLimit(user.id);
+  const reading = await readComprovante(image);
+  const attachmentId = await storeAttachment('comprovante', image.data, user.id);
+  await audit(user.id, 'finance.scan', attachmentId, { kind: 'comprovante', amountCents: reading.amountCents });
+  return c.json({ ...reading, attachmentId });
+});
+
+/** Anexa (ou troca) a foto do boleto de uma cobrança que já existe. Vale para quem criou, quem divide a conta e o administrador. */
+finance.post('/charges/:id/attachment', async (c) => {
+  const user = c.get('user');
+  const charge = await findCharge(idParam(c));
+  const body = await parseBody(c, z.object({ attachmentId: z.number().int().positive() }));
+  const involved = charge.created_by === user.id || isAdmin(c)
+    || (await get('SELECT 1 FROM charge_shares WHERE charge_id = ? AND user_id = ?', charge.id, user.id)) !== undefined;
+  if (!involved) throw new AppError(403, 'forbidden', 'Só quem divide a conta ou um administrador pode anexar o boleto.');
+  await linkAttachment('charges', charge.id, body.attachmentId, user.id);
+  await audit(user.id, 'charge.attach', charge.id, { title: charge.title });
+  return c.json({ ok: true });
+});
+
 // ───────────── Tags (personalizáveis: qualquer morador cria)
 
 finance.get('/tags', async (c) =>
@@ -82,6 +134,7 @@ finance.post('/charges', async (c) => {
     dueDate: date.nullable().optional(),
     tagIds: tagIds.default([]),
     division: sharesInput.optional(), // sem isso, o item é só de quem cria
+    attachmentId: z.number().int().positive().nullable().optional(), // foto do boleto lida antes (POST /scan/boleto)
   }));
   const shares = !body.division
     ? equalShares(body.totalCents, [user.id])
@@ -89,9 +142,13 @@ finance.post('/charges', async (c) => {
       ? equalShares(body.totalCents, body.division.participants)
       : body.division.shares;
   try {
-    const id = await createCharge({
-      kind: 'compra', title: body.title, description: body.description, icon: body.icon, totalCents: body.totalCents,
-      store: body.store, dueDate: body.dueDate, createdBy: user.id, shares, tagIds: body.tagIds,
+    const id = await tx(async () => {
+      const created = await createCharge({
+        kind: 'compra', title: body.title, description: body.description, icon: body.icon, totalCents: body.totalCents,
+        store: body.store, dueDate: body.dueDate, createdBy: user.id, shares, tagIds: body.tagIds,
+      });
+      if (body.attachmentId) await linkAttachment('charges', created, body.attachmentId, user.id);
+      return created;
     });
     await audit(user.id, 'charge.create', id, { title: body.title, totalCents: body.totalCents, people: shares.length });
     for (const s of shares.filter((x) => x.userId !== user.id)) {
@@ -184,8 +241,8 @@ finance.delete('/charges/:id', async (c) => {
 
 finance.get('/payments', async (c) => {
   const userId = Number(c.req.query('userId'));
-  const rows = await all<{ id: number; payer_id: number; amount_cents: number; method: string; paid_at: string; note: string | null }>(
-    `SELECT id, payer_id, amount_cents, method, paid_at, note FROM payments
+  const rows = await all<{ id: number; payer_id: number; amount_cents: number; method: string; paid_at: string; note: string | null; attachment_id: number | null }>(
+    `SELECT id, payer_id, amount_cents, method, paid_at, note, attachment_id FROM payments
      ${Number.isInteger(userId) && userId > 0 ? 'WHERE payer_id = ?' : 'WHERE ? = ?'} ORDER BY paid_at DESC, id DESC LIMIT 100`,
     ...(Number.isInteger(userId) && userId > 0 ? [userId] : [1, 1]));
   const allocs = await all<{ payment_id: number; charge_id: number; title: string; beneficiary_id: number; amount_cents: number; auto: number }>(
@@ -197,7 +254,7 @@ finance.get('/payments', async (c) => {
       const mine = allocs.filter((a) => a.payment_id === p.id);
       const allocated = mine.reduce((s, a) => s + a.amount_cents, 0);
       return {
-        id: p.id, payerId: p.payer_id, amountCents: p.amount_cents, method: p.method, paidAt: p.paid_at, note: p.note,
+        id: p.id, payerId: p.payer_id, amountCents: p.amount_cents, method: p.method, paidAt: p.paid_at, note: p.note, attachmentId: p.attachment_id,
         creditCents: p.amount_cents - allocated,
         allocations: mine.map((a) => ({ chargeId: a.charge_id, title: a.title, beneficiaryId: a.beneficiary_id, amountCents: a.amount_cents, auto: a.auto === 1 })),
       };
@@ -216,6 +273,7 @@ finance.post('/payments', async (c) => {
     // auto: abate das contas em aberto, da mais antiga à mais nova. manual: só onde indicar.
     // credit: guarda tudo para os próximos meses. Em qualquer modo, o que sobra vira crédito.
     mode: z.enum(['auto', 'manual', 'credit']).default('auto'),
+    attachmentId: z.number().int().positive().nullable().optional(), // foto do comprovante lida antes (POST /scan/comprovante)
     allocations: z.array(z.object({
       chargeId: z.number().int().positive(),
       beneficiaryId: z.number().int().positive().optional(),
@@ -228,10 +286,14 @@ finance.post('/payments', async (c) => {
   if (!payer || payer.active !== 1) throw new AppError(400, 'invalid_input', 'Morador inválido.');
   if (body.mode === 'manual' && body.allocations.length === 0) throw new AppError(400, 'invalid_input', 'Escolha onde abater o valor.');
 
-  const result = await registerPayment({
-    payerId, amountCents: body.amountCents, method: body.method, paidAt: body.paidAt, note: body.note,
-    createdBy: user.id, mode: body.mode,
-    allocations: body.allocations.map((a) => ({ chargeId: a.chargeId, beneficiaryId: a.beneficiaryId ?? payerId, amountCents: a.amountCents })),
+  const result = await tx(async () => {
+    const paid = await registerPayment({
+      payerId, amountCents: body.amountCents, method: body.method, paidAt: body.paidAt, note: body.note,
+      createdBy: user.id, mode: body.mode,
+      allocations: body.allocations.map((a) => ({ chargeId: a.chargeId, beneficiaryId: a.beneficiaryId ?? payerId, amountCents: a.amountCents })),
+    });
+    if (body.attachmentId) await linkAttachment('payments', paid.id, body.attachmentId, user.id);
+    return paid;
   });
   await audit(user.id, 'payment.create', result.id, {
     amountCents: body.amountCents, payerId, mode: body.mode, creditCents: result.creditCents, method: body.method,
@@ -286,7 +348,7 @@ finance.get('/summary', async (c) => {
   const users = (await all<{ id: number }>('SELECT id FROM users WHERE active = 1')).map((u) => u.id);
   return c.json({
     month: m.data,
-    members: users.map(async (userId) => {
+    members: await Promise.all(users.map(async (userId) => {
       const mine = charges.flatMap((ch) => ch.shares.filter((s) => s.userId === userId));
       return {
         userId,
@@ -295,7 +357,7 @@ finance.get('/summary', async (c) => {
         remainingCents: mine.reduce((s, x) => s + x.remainingCents, 0),
         creditCents: await creditOf(userId),
       };
-    }),
+    })),
   });
 });
 

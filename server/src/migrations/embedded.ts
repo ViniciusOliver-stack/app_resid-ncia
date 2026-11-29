@@ -23,5 +23,9 @@ export const MIGRATIONS: { name: string; sql: string }[] = [
   {
     "name": "006_servidor_sem_estado.sql",
     "sql": "-- Na Vercel cada requisição pode cair numa instância diferente: o que antes ficava na memória\n-- do processo (limite de tentativas, horário do último alerta) passa a viver no banco.\nCREATE TABLE rate_limits (\n  key TEXT PRIMARY KEY,\n  count INTEGER NOT NULL,\n  reset_at INTEGER NOT NULL\n) STRICT;\n\nCREATE TABLE app_state (\n  key TEXT PRIMARY KEY,\n  value TEXT NOT NULL\n) STRICT;\n"
+  },
+  {
+    "name": "007_anexos.sql",
+    "sql": "-- Comprovantes: foto de boleto/conta (ligada a uma cobrança) e de comprovante de pagamento (ligada a um pagamento).\n-- A imagem fica no próprio banco. Quem envia primeiro \"guarda\" o arquivo (sem ligação); ao salvar o item ele é ligado.\nCREATE TABLE attachments (\n  id INTEGER PRIMARY KEY,\n  kind TEXT NOT NULL CHECK (kind IN ('boleto', 'comprovante')),\n  mime TEXT NOT NULL,\n  size_bytes INTEGER NOT NULL,\n  data BLOB NOT NULL,\n  uploaded_by INTEGER NOT NULL REFERENCES users(id),\n  created_at TEXT NOT NULL\n) STRICT;\n\nCREATE INDEX attachments_pending ON attachments (created_at);\n\nALTER TABLE charges ADD COLUMN attachment_id INTEGER REFERENCES attachments(id) ON DELETE SET NULL;\nALTER TABLE payments ADD COLUMN attachment_id INTEGER REFERENCES attachments(id) ON DELETE SET NULL;\n"
   }
 ];

@@ -184,10 +184,10 @@ test('falhas do Gemini viram mensagens claras e não derrubam o app', async () =
 test('a leitura é limitada por pessoa (protege a cota gratuita)', async () => {
   geminiAnswer = { items: [] };
   let blocked = 0;
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < 24; i++) {
     if ((await leo.call('POST', '/pantry/scan', { images: [PHOTO] })).status === 429) blocked++;
   }
-  assert.ok(blocked >= 2, `esperava bloqueio depois de 12 leituras, bloqueou ${blocked}`);
+  assert.ok(blocked >= 3, `esperava bloqueio depois de 20 leituras, bloqueou ${blocked}`);
 });
 
 test('a lista de despensa avisa se a leitura por foto está ligada', async () => {

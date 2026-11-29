@@ -5,6 +5,7 @@ import { useMembers } from '../members.tsx';
 import { centsToInput, formatBRL, formatDate, methodLabel, parseBRL } from '../money.ts';
 import { Alert, Avatar, Badge, Button, Card, ConfirmModal, EmptyState, Field, Modal, MoneyField, PageHeader, Wait } from '../ui.tsx';
 import { PayModal } from './PayModal.tsx';
+import { ProofLink } from './Proof.tsx';
 
 export function Settle() {
   const { me, byId } = useMembers();
@@ -100,7 +101,9 @@ export function Settle() {
                   <p className="mt-0.5 text-xs text-zinc-500">
                     {p.allocations.length === 0 ? 'Tudo como crédito' : p.allocations.map((a) => `${a.title}${a.beneficiaryId !== p.payerId ? ` (parte de ${who(a.beneficiaryId)})` : ''}: ${formatBRL(a.amountCents)}`).join(' · ')}
                   </p>
+                  {p.note && <p className="mt-0.5 text-xs text-zinc-500">{p.note}</p>}
                   {p.creditCents > 0 && p.allocations.length > 0 && <Badge tone="blue">{formatBRL(p.creditCents)} de crédito</Badge>}
+                  {p.attachmentId && <div className="mt-1"><ProofLink attachmentId={p.attachmentId} label="Ver comprovante" /></div>}
                 </div>
                 {(p.payerId === me.id || me.role === 'admin') && (
                   <button

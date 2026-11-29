@@ -41,6 +41,8 @@ export type Charge = {
   status: 'paga' | 'pendente' | 'vencida';
   archived: boolean;
   createdBy: number;
+  /** Foto do boleto/conta, se houver: abre em /api/attachments/<id>. */
+  attachmentId: number | null;
   tags: Tag[];
   shares: ChargeShare[];
 };
@@ -89,6 +91,8 @@ export type Payment = {
   method: PaymentMethod;
   paidAt: string;
   note: string | null;
+  /** Foto do comprovante, se houver. */
+  attachmentId: number | null;
   creditCents: number;
   allocations: { chargeId: number; title: string; beneficiaryId: number; amountCents: number; auto: boolean }[];
 };
@@ -108,6 +112,7 @@ export type PaymentInput = {
   mode: 'auto' | 'manual' | 'credit';
   allocations: { chargeId: number; beneficiaryId: number; amountCents: number }[];
   note?: string | null;
+  attachmentId?: number | null;
 };
 
 export type Confidence = 'sem_dados' | 'baixa' | 'boa';
@@ -187,6 +192,28 @@ export type ReceiptInput = {
   boughtOn?: string;
   vrCardId?: number | null;
   items: { productId?: number; name?: string; unit?: Unit; quantity: number; priceCents?: number | null }[];
+};
+
+/** Boleto ou conta lido de uma foto. Valor e vencimento "fromCode" vêm do cálculo da linha digitável (confiáveis). */
+export type BoletoReading = {
+  title: string;
+  beneficiary: string | null;
+  amountCents: number | null;
+  dueDate: string | null;
+  code: string | null;
+  category: 'aluguel' | 'condominio' | 'consumo' | 'assinatura' | 'outros';
+  fromCode: boolean;
+  codeInvalid: boolean;
+  attachmentId: number;
+};
+export type ComprovanteReading = {
+  amountCents: number | null;
+  paidOn: string | null;
+  method: PaymentMethod;
+  payerName: string | null;
+  recipientName: string | null;
+  description: string | null;
+  attachmentId: number;
 };
 
 export type StockInput = {
@@ -304,14 +331,18 @@ export const api = {
   bills: () => request<{ bills: Bill[] }>('GET', '/bills'),
   createBill: (input: BillInput) => request<{ bill: Bill }>('POST', '/bills', input),
   updateBill: (id: number, patch: Partial<BillInput> & { active?: boolean; effectiveFrom?: 'current' | 'next' }) =>
-    request<{ bill: Bill; releasedCents: number; updatedCharges: number }>('PATCH', `/bills/${id}`, patch),
-  setBillMonth: (id: number, month: string, amountCents: number) =>
-    request<{ chargeId: number }>('POST', `/bills/${id}/charge`, { month, amountCents }),
+    request<{ bill: Bill; releasedCents: number; updatedCharges: number; archivedCharges: number; keptPaidCharges: number }>('PATCH', `/bills/${id}`, patch),
+  setBillMonth: (id: number, month: string, amountCents: number, attachmentId?: number | null) =>
+    request<{ chargeId: number }>('POST', `/bills/${id}/charge`, { month, amountCents, attachmentId }),
+  scanStatus: () => request<{ enabled: boolean }>('GET', '/finance/scan/status'),
+  scanBoleto: (image: { mime: string; data: string }) => request<BoletoReading>('POST', '/finance/scan/boleto', { image }),
+  scanComprovante: (image: { mime: string; data: string }) => request<ComprovanteReading>('POST', '/finance/scan/comprovante', { image }),
+  attachToCharge: (id: number, attachmentId: number) => request<{ ok: true }>('POST', `/finance/charges/${id}/attachment`, { attachmentId }),
 
   monthCharges: (month: string) => request<{ month: string; charges: Charge[] }>('GET', `/finance/charges?kind=fixa&month=${month}`),
   purchases: (archived = false) => request<{ charges: Charge[] }>('GET', `/finance/charges?kind=compra${archived ? '&archived=1' : ''}`),
   openCharges: () => request<{ charges: Charge[] }>('GET', '/finance/open'),
-  createPurchase: (input: { title: string; description: string | null; icon: string; totalCents: number; store: string | null; dueDate: string | null; tagIds: number[]; division: Division }) =>
+  createPurchase: (input: { title: string; description: string | null; icon: string; totalCents: number; store: string | null; dueDate: string | null; tagIds: number[]; division: Division; attachmentId?: number | null }) =>
     request<{ charge: Charge }>('POST', '/finance/charges', input),
   updateCharge: (id: number, patch: Partial<{ title: string; description: string | null; icon: string; store: string | null; dueDate: string | null; totalCents: number; tagIds: number[]; division: Division; releasePayments: boolean }>) =>
     request<{ charge: Charge; releasedCents: number }>('PATCH', `/finance/charges/${id}`, patch),

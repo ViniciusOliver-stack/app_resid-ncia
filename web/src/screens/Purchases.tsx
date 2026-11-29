@@ -1,6 +1,6 @@
 import { Archive, Package, Pencil, Plus } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { api, errorMessage, type Charge, type Division } from '../api.ts';
+import { api, errorMessage, type BoletoReading, type Charge, type Division } from '../api.ts';
 import { CHARGE_ICONS, ChargeIcon, PURCHASE_ICONS } from '../icons.tsx';
 import { useActiveMembers, useMembers } from '../members.tsx';
 import { centsToInput, formatBRL, parseBRL } from '../money.ts';
@@ -8,6 +8,7 @@ import { TagFilter, TagPicker, distinctTags } from '../tags.tsx';
 import { Alert, Avatar, Button, ConfirmModal, EmptyState, Field, Modal, MoneyField, PageHeader, Wait, cx } from '../ui.tsx';
 import { ChargeCard } from './ChargeCard.tsx';
 import { PayModal } from './PayModal.tsx';
+import { BoletoNotes, ProofLink, ScanButton, useScanEnabled } from './Proof.tsx';
 
 export function Purchases() {
   const { me } = useMembers();
@@ -64,7 +65,7 @@ export function Purchases() {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {shown.map((c) => (
             <ChargeCard
-              key={c.id} charge={c} onPay={(userId) => setPaying({ chargeId: c.id, userId })}
+              key={c.id} charge={c} onPay={(userId) => setPaying({ chargeId: c.id, userId })} onChanged={() => void load()}
               actions={(c.createdBy === me.id || me.role === 'admin') && (
                 <>
                   <Button variant="ghost" size="sm" icon={<Pencil size={14} />} onClick={() => setForm(c)}>Editar</Button>
@@ -104,6 +105,8 @@ function PurchaseForm({ charge, onClose, onSaved }: { charge?: Charge; onClose: 
   const hasPaid = !!charge && charge.paidCents > 0;
   const [tagIds, setTagIds] = useState<number[]>(charge?.tags.map((t) => t.id) ?? []);
   const [asking, setAsking] = useState(false);
+  const scanOn = useScanEnabled();
+  const [boleto, setBoleto] = useState<BoletoReading>();
 
   const [title, setTitle] = useState(charge?.title ?? '');
   const [description, setDescription] = useState(charge?.description ?? '');
@@ -124,6 +127,16 @@ function PurchaseForm({ charge, onClose, onSaved }: { charge?: Charge; onClose: 
   const totalCents = parseBRL(total);
   const customSum = chosen.reduce((s, id) => s + (parseBRL(custom[id] ?? '') ?? 0), 0);
   const customOk = !useCustom || (totalCents !== null && customSum === totalCents);
+
+  /** Preenche o formulário com o que a foto do boleto disse. A pessoa ainda confere tudo antes de criar. */
+  const applyBoleto = (r: BoletoReading) => {
+    setBoleto(r);
+    setError('');
+    setTitle(r.title);
+    if (r.amountCents) setTotal(centsToInput(r.amountCents));
+    if (r.beneficiary) setStore(r.beneficiary);
+    if (r.dueDate) setDueDate(r.dueDate);
+  };
 
   const toggle = (id: number) => setChosen((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
 
@@ -153,7 +166,7 @@ function PurchaseForm({ charge, onClose, onSaved }: { charge?: Charge; onClose: 
           ? `Item atualizado. ${formatBRL(res.releasedCents)} que já estavam pagos voltaram como crédito; use em "Pagar minha parte".`
           : 'Item atualizado.');
       } else {
-        await api.createPurchase({ ...text, totalCents: totalCents!, division: division() });
+        await api.createPurchase({ ...text, totalCents: totalCents!, division: division(), attachmentId: boleto?.attachmentId ?? null });
         onSaved();
       }
     } catch (err) {
@@ -179,6 +192,24 @@ function PurchaseForm({ charge, onClose, onSaved }: { charge?: Charge; onClose: 
   return (
     <Modal title={charge ? 'Editar item' : 'Novo item'} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
+        {!charge && scanOn && (
+          <div className="space-y-2 rounded-2xl border border-dashed border-line p-3">
+            {!boleto ? (
+              <>
+                <ScanButton<BoletoReading> label="Preencher com a foto do boleto ou conta" kind="boleto" block onRead={applyBoleto} onError={setError} />
+                <p className="text-xs text-zinc-500">A foto fica guardada no item como comprovante, visível para todos os moradores.</p>
+              </>
+            ) : (
+              <>
+                <BoletoNotes reading={boleto} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <ProofLink attachmentId={boleto.attachmentId} label="Ver a foto" />
+                  <Button variant="ghost" size="sm" onClick={() => setBoleto(undefined)}>Tirar a foto do item</Button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
         <Field label="Nome" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} autoFocus placeholder="Ex.: Geladeira" />
         <Field label="Descrição (opcional)" value={description} onChange={(e) => setDescription(e.target.value)} maxLength={500} />
 

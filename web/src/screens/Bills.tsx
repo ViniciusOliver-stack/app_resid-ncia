@@ -1,13 +1,14 @@
-import { Pencil, Plus, Receipt } from 'lucide-react';
+import { Pencil, Plus, Receipt, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { api, errorMessage, type Bill, type Charge, type MemberSummary } from '../api.ts';
+import { api, errorMessage, type Bill, type BoletoReading, type Charge, type MemberSummary } from '../api.ts';
 import { BILL_ICONS, CHARGE_ICONS, ChargeIcon } from '../icons.tsx';
 import { useActiveMembers, useMembers } from '../members.tsx';
 import { addMonths, capFirst, centsToInput, currentMonth, formatBRL, formatDate, monthLabel, parseBRL, todayIso } from '../money.ts';
 import { TagChip, TagFilter, TagPicker, distinctTags } from '../tags.tsx';
-import { Alert, Avatar, Badge, Button, Card, EmptyState, Field, Modal, MoneyField, MonthNav, PageHeader, Select, Wait, cx } from '../ui.tsx';
+import { Alert, Avatar, Badge, Button, Card, ConfirmModal, EmptyState, Field, Modal, MoneyField, MonthNav, PageHeader, Select, Wait, cx } from '../ui.tsx';
 import { ChargeCard } from './ChargeCard.tsx';
 import { PayModal } from './PayModal.tsx';
+import { BoletoNotes, ScanButton, useScanEnabled } from './Proof.tsx';
 
 const CATEGORIES = [
   ['aluguel', 'Aluguel'], ['condominio', 'Condomínio'], ['consumo', 'Luz, água, gás'], ['assinatura', 'Internet e assinaturas'], ['outros', 'Outros'],
@@ -21,7 +22,7 @@ export function Bills() {
   const [bills, setBills] = useState<Bill[]>([]);
   const [summary, setSummary] = useState<MemberSummary[]>([]);
   const [error, setError] = useState('');
-  const [form, setForm] = useState<Bill | 'new'>();
+  const [removing, setRemoving] = useState<Charge>();
   const [paying, setPaying] = useState<{ chargeId: number; userId: number }>();
   const [tagFilter, setTagFilter] = useState<number | null>(null);
   const [notice, setNotice] = useState('');
@@ -51,9 +52,8 @@ export function Bills() {
   return (
     <>
       <PageHeader
-        title="Contas fixas"
-        subtitle="Aluguel, condomínio, luz, internet e o que se repete todo mês."
-        action={isAdmin && <Button icon={<Plus size={16} />} onClick={() => setForm('new')}>Nova conta</Button>}
+        title="Contas do mês"
+        subtitle="O que vence e o que falta pagar neste mês. As contas em si ficam em “Contas cadastradas”."
       />
       <div className="mb-6"><MonthNav label={capFirst(monthLabel(month))} onPrev={() => setMonth(addMonths(month, -1))} onNext={() => setMonth(addMonths(month, 1))} /></div>
       {error && <div className="mb-4"><Alert>{error}</Alert></div>}
@@ -93,42 +93,29 @@ export function Bills() {
 
       {!charges ? <Wait error={error} onRetry={load} grid rows={2} /> : charges.length === 0 && waiting.length === 0 ? (
         <EmptyState icon={<Receipt size={30} strokeWidth={1.5} />} title="Nenhuma conta neste mês">
-          {isAdmin ? 'Cadastre o aluguel, o condomínio e as demais contas fixas.' : 'O administrador ainda não cadastrou as contas fixas.'}
+          {isAdmin ? 'Cadastre o aluguel, o condomínio e as demais contas em “Contas cadastradas”.' : 'O administrador ainda não cadastrou as contas fixas.'}
         </EmptyState>
       ) : (
         <>
           <TagFilter tags={tags} active={tagFilter} onChange={setTagFilter} />
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            {shown.map((c) => <ChargeCard key={c.id} charge={c} onPay={(userId) => setPaying({ chargeId: c.id, userId })} />)}
+            {shown.map((c) => (
+              <ChargeCard
+                key={c.id} charge={c} onPay={(userId) => setPaying({ chargeId: c.id, userId })}
+                onChanged={(message) => { if (message) setNotice(message); void load(); }}
+                actions={isAdmin && c.paidCents === 0 && <Button variant="ghost" size="sm" icon={<Trash2 size={14} />} onClick={() => setRemoving(c)}>Tirar deste mês</Button>}
+              />
+            ))}
           </div>
         </>
       )}
 
-      <section aria-label="Contas cadastradas" className="mt-10">
-        <h2 className="mb-3 text-sm font-medium text-zinc-400">Contas cadastradas</h2>
-        <ul className="space-y-2">
-          {bills.map((b) => (
-            <li key={b.id} className={cx('flex items-center gap-3 rounded-2xl border border-line bg-card px-4 py-3', !b.active && 'opacity-50')}>
-              <span className="text-zinc-400"><ChargeIcon name={b.icon} size={18} /></span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm text-white">{b.title}</p>
-                <p className="text-xs text-zinc-500">
-                  {b.amountCents === null ? 'Valor muda todo mês' : formatBRL(b.amountCents)} · vence dia {b.dueDay} · desde {formatDate(b.startsOn)}
-                </p>
-                {b.tags.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1.5">{b.tags.map((t) => <TagChip key={t.id} tag={t} />)}</div>}
-              </div>
-              {!b.active && <Badge tone="zinc">Pausada</Badge>}
-              {isAdmin && <Button variant="ghost" size="sm" icon={<Pencil size={14} />} onClick={() => setForm(b)}>Editar</Button>}
-            </li>
-          ))}
-          {bills.length === 0 && <li className="text-sm text-zinc-600">Nenhuma conta cadastrada.</li>}
-        </ul>
-      </section>
-
-      {form && (
-        <BillForm
-          bill={form === 'new' ? undefined : form} month={month} onClose={() => setForm(undefined)}
-          onSaved={(message) => { setForm(undefined); setNotice(message ?? ''); void load(); }}
+      {removing && (
+        <ConfirmModal
+          title="Tirar esta cobrança do mês?" danger action="Tirar do mês"
+          body={`"${removing.title}" de ${capFirst(monthLabel(month))} some da lista e não volta sozinha. A conta cadastrada continua valendo nos outros meses. Só dá para tirar o que ninguém pagou ainda.`}
+          onConfirm={async () => { await api.deleteCharge(removing.id); setRemoving(undefined); setNotice('Cobrança retirada do mês.'); await load(); }}
+          onClose={() => setRemoving(undefined)}
         />
       )}
       {paying && <PayModal preselect={paying} onClose={() => setPaying(undefined)} onPaid={() => { setPaying(undefined); void load(); }} />}
@@ -140,6 +127,8 @@ function WaitingBill({ bill, month, isAdmin, onSaved }: { bill: Bill; month: str
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [boleto, setBoleto] = useState<BoletoReading>();
+  const scanOn = useScanEnabled();
   const cents = parseBRL(value);
 
   const submit = async (e: FormEvent) => {
@@ -148,7 +137,7 @@ function WaitingBill({ bill, month, isAdmin, onSaved }: { bill: Bill; month: str
     setBusy(true);
     setError('');
     try {
-      await api.setBillMonth(bill.id, month, cents);
+      await api.setBillMonth(bill.id, month, cents, boleto?.attachmentId ?? null);
       onSaved();
     } catch (err) {
       setError(errorMessage(err));
@@ -163,17 +152,27 @@ function WaitingBill({ bill, month, isAdmin, onSaved }: { bill: Bill; month: str
         <p className="font-medium text-white">{bill.title}</p>
         <p className="text-sm text-zinc-500">{isAdmin ? `Informe o valor de ${monthLabel(month)}.` : 'Aguardando o administrador informar o valor.'}</p>
       </div>
+      {isAdmin && scanOn && (
+        <div className="w-full sm:w-auto">
+          <ScanButton<BoletoReading>
+            label={boleto ? 'Ler outra foto' : 'Ler boleto'} kind="boleto" size="sm" block
+            onRead={(r) => { setBoleto(r); setError(''); if (r.amountCents) setValue(centsToInput(r.amountCents)); }}
+            onError={setError}
+          />
+        </div>
+      )}
       {isAdmin && (
         <form onSubmit={submit} className="flex w-full items-end gap-2 sm:w-auto">
           <div className="min-w-0 flex-1 sm:w-36 sm:flex-none"><MoneyField label="Valor do mês" value={value} onChange={setValue} error={error || undefined} /></div>
           <Button type="submit" loading={busy} disabled={!cents} className="mb-[1px]">Gerar</Button>
         </form>
       )}
+      {boleto && <div className="w-full"><BoletoNotes reading={boleto} /></div>}
     </Card>
   );
 }
 
-function BillForm({ bill, onClose, onSaved }: { bill?: Bill; month: string; onClose: () => void; onSaved: (message?: string) => void }) {
+export function BillForm({ bill, onClose, onSaved }: { bill?: Bill; month: string; onClose: () => void; onSaved: (message?: string) => void }) {
   const members = useActiveMembers();
   const [startsOn, setStartsOn] = useState(bill?.startsOn ?? todayIso());
   const [tagIds, setTagIds] = useState<number[]>(bill?.tags.map((t) => t.id) ?? []);
@@ -211,9 +210,12 @@ function BillForm({ bill, onClose, onSaved }: { bill?: Bill; month: string; onCl
       const input = { title: title.trim(), category, icon, amountCents: variable ? null : cents, dueDay: day, startsOn, tagIds, participants };
       if (bill) {
         const res = await api.updateBill(bill.id, { ...input, active, effectiveFrom: from });
-        onSaved(res.releasedCents > 0
-          ? `Conta atualizada. ${formatBRL(res.releasedCents)} que já estavam pagos voltaram como crédito; use em "Pagar minha parte".`
-          : 'Conta atualizada.');
+        const notes = [
+          res.releasedCents > 0 ? `${formatBRL(res.releasedCents)} que já estavam pagos voltaram como crédito; use em "Pagar minha parte"` : '',
+          res.archivedCharges > 0 ? `${res.archivedCharges} ${res.archivedCharges === 1 ? 'cobrança anterior ao novo início saiu' : 'cobranças anteriores ao novo início saíram'} da lista` : '',
+          res.keptPaidCharges > 0 ? `${res.keptPaidCharges} anterior ao novo início já tem pagamento e foi mantida` : '',
+        ].filter(Boolean);
+        onSaved(notes.length ? `Conta atualizada. ${notes.join('. ')}.` : 'Conta atualizada.');
       } else {
         await api.createBill(input);
         onSaved();
@@ -338,5 +340,67 @@ function BillForm({ bill, onClose, onSaved }: { bill?: Bill; month: string; onCl
         </Modal>
       )}
     </Modal>
+  );
+}
+
+/** Contas cadastradas: o cadastro das contas que se repetem. Aqui o administrador cria, edita e pausa; o pagamento acontece em "Contas do mês". */
+export function BillsRegistry() {
+  const { me } = useMembers();
+  const isAdmin = me.role === 'admin';
+  const [bills, setBills] = useState<Bill[]>();
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [form, setForm] = useState<Bill | 'new'>();
+
+  const load = useCallback(async () => {
+    try {
+      setBills((await api.bills()).bills);
+      setError('');
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, []);
+  useEffect(() => void load(), [load]);
+
+  return (
+    <>
+      <PageHeader
+        title="Contas cadastradas"
+        subtitle="As contas que se repetem todo mês. Cada uma gera a cobrança do mês sozinha, com a divisão que você definir."
+        action={isAdmin && <Button icon={<Plus size={16} />} onClick={() => setForm('new')}>Nova conta</Button>}
+      />
+      {error && <div className="mb-4"><Alert>{error}</Alert></div>}
+      {notice && <div className="mb-4"><Alert tone="green">{notice}</Alert></div>}
+
+      {!bills ? <Wait error={error} onRetry={load} rows={3} /> : bills.length === 0 ? (
+        <EmptyState icon={<Receipt size={30} strokeWidth={1.5} />} title="Nenhuma conta cadastrada">
+          {isAdmin ? 'Cadastre o aluguel, o condomínio, a internet e o que se repete todo mês.' : 'O administrador ainda não cadastrou as contas fixas.'}
+        </EmptyState>
+      ) : (
+        <ul className="space-y-2">
+          {bills.map((b) => (
+            <li key={b.id} className={cx('flex items-center gap-3 rounded-2xl border border-line bg-card px-4 py-3', !b.active && 'opacity-50')}>
+              <span className="text-zinc-400"><ChargeIcon name={b.icon} size={18} /></span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm text-white">{b.title}</p>
+                <p className="text-xs text-zinc-500">
+                  {b.amountCents === null ? 'Valor muda todo mês' : formatBRL(b.amountCents)} · vence dia {b.dueDay} · desde {formatDate(b.startsOn)}
+                </p>
+                {b.tags.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1.5">{b.tags.map((t) => <TagChip key={t.id} tag={t} />)}</div>}
+              </div>
+              {!b.active && <Badge tone="zinc">Pausada</Badge>}
+              {isAdmin && <Button variant="ghost" size="sm" icon={<Pencil size={14} />} onClick={() => setForm(b)}>Editar</Button>}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {form && (
+        <BillForm
+          bill={form === 'new' ? undefined : form} month={currentMonth()} onClose={() => setForm(undefined)}
+          onSaved={(message) => { setForm(undefined); setNotice(message ?? ''); void load(); }}
+        />
+      )}
+    </>
   );
 }

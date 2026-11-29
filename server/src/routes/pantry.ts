@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { all, get, nowIso, run, tx } from '../db.ts';
 import { isRealDate, today } from '../dates.ts';
 import {
-  AppError, audit, idParam, parseBody, parseOptionalBody, rateLimit, requireAuth, requirePasswordChanged, uniqueViolation, type Ctx, type Env,
+  AppError, audit, idParam, parseBody, parseOptionalBody, requireAuth, requirePasswordChanged, uniqueViolation, type Ctx, type Env,
 } from '../http.ts';
+import { scanLimit } from '../services/gemini.ts';
 import { bestProduct, readReceipt, receiptReadingEnabled } from '../services/receipt.ts';
 import { activeUserIds, notify } from '../services/notify.ts';
 import {
@@ -77,7 +78,7 @@ pantry.post('/scan', async (c) => {
     })).min(1).max(MAX_PHOTOS),
   }));
   // Protege a cota gratuita do Google: poucas notas por hora por pessoa.
-  await rateLimit(`scan:${user.id}`, 12, 60 * 60_000);
+  await scanLimit(user.id);
 
   const read = await readReceipt(body.images);
   const products = await all<{ id: number; name: string }>('SELECT id, name FROM products');

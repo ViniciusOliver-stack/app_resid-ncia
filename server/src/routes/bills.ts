@@ -6,6 +6,7 @@ import {
   AppError, audit, idParam, parseBody, requireAuth, requirePasswordChanged, requireRole, uniqueViolation, type Env,
 } from '../http.ts';
 import { splitByWeights } from '../money.ts';
+import { linkAttachment } from '../services/attachments.ts';
 import {
   billStartMonth, billWeights, chargeForBill, checkTags, ensureMonth, recalcCharge, releaseCharge,
 } from '../services/finance.ts';
@@ -109,6 +110,8 @@ bills.patch('/:id', requireRole('admin'), async (c) => {
 
   let released = 0;
   let touched = 0;
+  let archivedBefore = 0;
+  let keptPaid = 0;
   try {
     await tx(async () => {
       const b = await mustFind(id);
@@ -129,6 +132,21 @@ bills.patch('/:id', requireRole('admin'), async (c) => {
         body.startsOn ?? b.starts_on ?? b.created_at.slice(0, 10), body.active === undefined ? b.active : Number(body.active), id);
       if (body.participants) await setParticipants(id, body.participants);
       if (body.tagIds) await setTags(id, body.tagIds);
+
+      // Empurrou o início da conta para a frente (ex.: criou em novembro por engano e acertou para dezembro)?
+      // As cobranças de meses anteriores ao novo início, que ninguém pagou, saem da lista (ficam arquivadas).
+      // As que já têm pagamento não são mexidas sozinhas: dinheiro pago só some por decisão da pessoa.
+      if (body.startsOn) {
+        const start = billStartMonth(await mustFind(id));
+        const before = await all<{ id: number; paid: number }>(
+          `SELECT c.id, (SELECT count(*) FROM payment_allocations a WHERE a.charge_id = c.id) AS paid
+           FROM charges c WHERE c.recurring_id = ? AND c.competence < ? AND c.archived_at IS NULL`, id, start);
+        for (const ch of before) {
+          if (ch.paid > 0) { keptPaid++; continue; }
+          await run('UPDATE charges SET archived_at = ? WHERE id = ?', nowIso(), ch.id);
+          archivedBefore++;
+        }
+      }
 
       if (moneyChanged && newAmount !== null && body.effectiveFrom) {
         const from = body.effectiveFrom === 'current' ? currentMonth() : addMonths(currentMonth(), 1);
@@ -151,20 +169,24 @@ bills.patch('/:id', requireRole('admin'), async (c) => {
   await audit(c.get('user').id, 'bill.update', id, {
     title: after.title, amountCents: after.amount_cents, effectiveFrom: body.effectiveFrom ?? null, releasedCents: released, charges: touched,
   });
-  return c.json({ bill: await view(after), releasedCents: released, updatedCharges: touched });
+  return c.json({ bill: await view(after), releasedCents: released, updatedCharges: touched, archivedCharges: archivedBefore, keptPaidCharges: keptPaid });
 });
 
 /** Informa o valor do mês de uma conta variável (luz, água, gás). */
 bills.post('/:id/charge', requireRole('admin'), async (c) => {
   const bill = await mustFind(idParam(c));
-  const body = await parseBody(c, z.object({ month, amountCents: cents }));
+  const body = await parseBody(c, z.object({ month, amountCents: cents, attachmentId: z.number().int().positive().nullable().optional() }));
   if (bill.amount_cents !== null) throw new AppError(409, 'fixed_amount', 'Essa conta tem valor fixo e é gerada sozinha.');
   if (body.month < billStartMonth(bill)) throw new AppError(400, 'before_start', 'Esse mês é anterior ao início da conta.');
   if (await get('SELECT 1 FROM charges WHERE recurring_id = ? AND competence = ?', bill.id, body.month)) {
     throw new AppError(409, 'duplicate', 'Essa conta já tem cobrança neste mês.');
   }
   try {
-    const id = await chargeForBill(bill, body.month, body.amountCents, c.get('user').id);
+    const id = await tx(async () => {
+      const created = await chargeForBill(bill, body.month, body.amountCents, c.get('user').id);
+      if (body.attachmentId) await linkAttachment('charges', created, body.attachmentId, c.get('user').id);
+      return created;
+    });
     await audit(c.get('user').id, 'bill.month', id, { title: bill.title, month: body.month, amountCents: body.amountCents });
     return c.json({ chargeId: id }, 201);
   } catch (err) {

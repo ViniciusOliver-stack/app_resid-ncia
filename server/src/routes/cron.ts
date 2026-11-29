@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { config } from '../config.ts';
 import { AppError, purgeOldRateLimits, type Env } from '../http.ts';
 import { purgeExpiredSessions } from '../security/session.ts';
+import { purgeOrphanAttachments } from '../services/attachments.ts';
 import { purgeOldNotifications, runAlerts } from '../services/alerts.ts';
 
 /**
@@ -25,5 +26,6 @@ cron.get('/alerts', async (c) => {
   await purgeExpiredSessions();
   await purgeOldNotifications();
   await purgeOldRateLimits();
+  await purgeOrphanAttachments();
   return c.json({ created });
 });

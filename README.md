@@ -85,6 +85,17 @@ Na **Despensa**, o botão **Ler nota** recebe até 4 fotos da nota fiscal, o Gem
 
 Limites: 12 leituras por hora por pessoa (para não esgotar a cota gratuita). **Privacidade:** no plano gratuito o Google pode usar as imagens para melhorar seus modelos; por isso o app avisa para não fotografar CPF nem cartão.
 
+### Boletos e comprovantes por foto
+
+Com a mesma chave `GEMINI_API_KEY`, três lugares ganham um botão de foto:
+- **Compras da casa → Novo item → "Preencher com a foto do boleto"**: lê nome, valor e vencimento.
+- **Contas do mês, em conta de valor variável (luz, água) → "Ler boleto"**: preenche o valor do mês.
+- **Registrar pagamento → "Preencher com a foto do comprovante"**: lê valor, data e forma (Pix, transferência…), e escolhe sozinho o item em aberto que tiver exatamente esse valor.
+
+No boleto, se a linha digitável (47 ou 48 dígitos) for legível, **valor e vencimento saem do cálculo do código**, não da IA, e só valem se os dígitos verificadores baterem. Mesmo assim, tudo é conferido por você antes de salvar.
+
+**A foto do boleto e do comprovante fica guardada** (no próprio banco, reduzida para cerca de 300 a 700 KB) e **todos os moradores logados conseguem abrir** ("Ver boleto", "Ver comprovante"): serve de prova entre vocês. Fotos lidas mas nunca usadas são apagadas depois de 2 dias. Notas de mercado não são guardadas. Cada pessoa pode fazer 20 leituras por hora, somando notas, boletos e comprovantes.
+
 ## Colocar no ar em um servidor próprio
 
 O banco é um arquivo SQLite, então o servidor precisa de **disco que não se apaga** (um computador da casa,
@@ -153,7 +164,7 @@ ativar as notificações de novo.
 ## Desenvolvimento
 
 ```powershell
-npm test            # 56 testes do servidor (regras de dinheiro, segurança, alertas)
+npm test            # 73 testes do servidor (regras de dinheiro, segurança, alertas)
 npm run typecheck   # servidor e front
 npm run build       # compila o front
 node scripts/make-icons.mjs   # regera os ícones do app

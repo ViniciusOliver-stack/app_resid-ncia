@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { config } from '../config.ts';
 import { AppError } from '../http.ts';
+import { askGemini } from './gemini.ts';
 import { UNITS } from './pantry.ts';
 
 /**
@@ -65,55 +66,13 @@ const SCHEMA = {
 
 export const receiptReadingEnabled = (): boolean => Boolean(config.gemini.apiKey) || customReader !== undefined;
 
-/** Chama o Gemini. Devolve o JSON já decodificado (a validação fica com `readReceipt`). */
-async function geminiReader(images: ReceiptImage[]): Promise<unknown> {
-  const { apiKey, model } = config.gemini;
-  if (!apiKey) throw new AppError(503, 'scan_disabled', 'A leitura por foto não está configurada neste servidor.');
-
-  let res: Response;
-  try {
-    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
-      signal: AbortSignal.timeout(50_000),
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM }] },
-        contents: [{
-          role: 'user',
-          parts: [
-            { text: `Estas ${images.length === 1 ? 'é a foto' : `são as ${images.length} fotos, em ordem,`} da nota. Liste os itens comprados.` },
-            ...images.map((img) => ({ inlineData: { mimeType: img.mime, data: img.data } })),
-          ],
-        }],
-        generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: SCHEMA, maxOutputTokens: 16_384 },
-      }),
-    });
-  } catch (err) {
-    const timeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
-    throw new AppError(504, 'scan_timeout', timeout ? 'A leitura demorou demais. Tente de novo, com menos fotos.' : 'Não consegui falar com o serviço de leitura.');
-  }
-
-  if (!res.ok) {
-    const detail = await res.text().catch(() => '');
-    console.error('Gemini respondeu', res.status, detail.slice(0, 500));
-    if (res.status === 429) throw new AppError(429, 'scan_quota', 'O limite gratuito de leituras foi atingido. Tente mais tarde ou cadastre os itens à mão.');
-    if (res.status === 404) throw new AppError(502, 'scan_model', `O modelo "${model}" não existe mais. Troque a variável GEMINI_MODEL.`);
-    if (res.status === 400 || res.status === 403) throw new AppError(502, 'scan_key', 'O serviço de leitura recusou a chamada. Confira a chave GEMINI_API_KEY.');
-    throw new AppError(502, 'scan_failed', 'O serviço de leitura falhou. Tente de novo.');
-  }
-
-  const body = (await res.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
-    promptFeedback?: { blockReason?: string };
-  };
-  if (body.promptFeedback?.blockReason) throw new AppError(422, 'scan_blocked', 'Não foi possível ler esta imagem.');
-  const text = body.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new AppError(502, 'scan_failed', 'Não entendi a resposta da leitura. Tente de novo com uma foto mais nítida.');
-  }
-}
+/** Chama o Gemini com as fotos da nota. Devolve o JSON já decodificado (a validação fica com `readReceipt`). */
+const geminiReader: ReceiptReader = (images) => askGemini({
+  system: SYSTEM,
+  text: `Estas ${images.length === 1 ? 'é a foto' : `são as ${images.length} fotos, em ordem,`} da nota. Liste os itens comprados.`,
+  schema: SCHEMA,
+  images,
+});
 
 let customReader: ReceiptReader | undefined;
 /** Permite trocar o leitor real por um falso nos testes. */

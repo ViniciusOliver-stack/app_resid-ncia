@@ -1,10 +1,12 @@
-import { Calendar, Store, Wallet } from 'lucide-react';
+import { Calendar, Paperclip, Store, Wallet } from 'lucide-react';
+import { useState } from 'react';
 import type { Charge } from '../api.ts';
 import { ChargeIcon } from '../icons.tsx';
 import { useMembers } from '../members.tsx';
 import { formatBRL, formatDate } from '../money.ts';
 import { TagChip } from '../tags.tsx';
 import { Avatar, Badge, Button, ProgressBar, cx } from '../ui.tsx';
+import { AttachBoletoModal, ProofLink, useScanEnabled } from './Proof.tsx';
 
 const STATUS = {
   paga: { tone: 'green', label: 'Paga', bar: 'green' },
@@ -13,15 +15,20 @@ const STATUS = {
 } as const;
 
 /** Cartão de uma cobrança: valor, progresso e a parte de cada morador. */
-export function ChargeCard({ charge, onPay, actions }: {
+export function ChargeCard({ charge, onPay, actions, onChanged }: {
   charge: Charge;
   onPay: (userId: number) => void;
   actions?: React.ReactNode;
+  /** Chamado depois de anexar um boleto, para a tela recarregar. */
+  onChanged?: (message?: string) => void;
 }) {
   const { me, byId } = useMembers();
+  const scanOn = useScanEnabled();
+  const [attaching, setAttaching] = useState(false);
   const status = STATUS[charge.status];
   const percent = charge.totalCents === 0 ? 0 : (charge.paidCents / charge.totalCents) * 100;
   const mine = charge.shares.find((s) => s.userId === me.id);
+  const canAttach = scanOn && (!!mine || charge.createdBy === me.id || me.role === 'admin');
 
   return (
     <article className={cx('flex flex-col rounded-3xl border border-line bg-card p-5 transition-colors hover:bg-card-hover', charge.archived && 'opacity-60')}>
@@ -72,8 +79,17 @@ export function ChargeCard({ charge, onPay, actions }: {
           {mine && mine.remainingCents > 0 && (
             <Button size="sm" icon={<Wallet size={14} />} onClick={() => onPay(me.id)}>Pagar minha parte</Button>
           )}
+          {charge.attachmentId && <ProofLink attachmentId={charge.attachmentId} label="Ver boleto" />}
+          {canAttach && (
+            <Button variant="ghost" size="sm" icon={<Paperclip size={14} />} onClick={() => setAttaching(true)}>
+              {charge.attachmentId ? 'Trocar boleto' : 'Anexar boleto'}
+            </Button>
+          )}
           {actions}
         </div>
+      )}
+      {attaching && (
+        <AttachBoletoModal charge={charge} onClose={() => setAttaching(false)} onDone={(message) => { setAttaching(false); onChanged?.(message); }} />
       )}
     </article>
   );

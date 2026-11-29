@@ -10,6 +10,7 @@ import { AppError, sameOrigin, type Env } from './http.ts';
 import { flushPushes } from './services/push.ts';
 import { runAlertsIfDue } from './services/alerts.ts';
 import { activity } from './routes/activity.ts';
+import { attachments } from './routes/attachments.ts';
 import { auth } from './routes/auth.ts';
 import { bills } from './routes/bills.ts';
 import { finance } from './routes/finance.ts';
@@ -47,11 +48,11 @@ const api = new Hono<Env>();
 const SCAN_BODY_MAX = 4 * 1024 * 1024 + 400 * 1024;
 const smallBody = bodyLimit({ maxSize: 64 * 1024 });
 const photoBody = bodyLimit({ maxSize: SCAN_BODY_MAX });
-api.use((c, next) => (c.req.path.endsWith('/pantry/scan') ? photoBody(c, next) : smallBody(c, next)));
+api.use((c, next) => (c.req.path.includes('/scan') ? photoBody(c, next) : smallBody(c, next)));
 api.use(sameOrigin);
 api.use(async (c, next) => {
   await next();
-  c.header('Cache-Control', 'no-store');
+  if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store');
 });
 // Na Vercel a função congela quando a resposta sai: termina os envios de push antes e
 // aproveita a requisição para rodar os alertas atrasados (ver runAlertsIfDue).
@@ -67,6 +68,7 @@ if (config.serverless) {
   });
 }
 api.route('/cron', cron);
+api.route('/attachments', attachments);
 api.route('/auth', auth);
 api.route('/users', users);
 api.route('/bills', bills);
