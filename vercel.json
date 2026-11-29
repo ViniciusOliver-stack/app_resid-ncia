@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "npm install",
+  "installCommand": "npm install --include=dev",
   "buildCommand": "npm run build:vercel",
   "outputDirectory": "web/dist",
   "functions": { "api/index.mjs": { "maxDuration": 30 } },
