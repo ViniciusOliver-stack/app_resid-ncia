@@ -1,0 +1,196 @@
+@import 'tailwindcss';
+
+/* === PALCO FIXO 16:9 (obrigatório do frontend-slides, copiado sem alterações) === */
+@import './viewport-base.css';
+
+/* === FONTES (embutidas no arquivo final; só o alfabeto latino, que cobre o português) === */
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: block;
+  src: url('../node_modules/@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2') format('woff2-variations');
+}
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url('../node_modules/@fontsource/instrument-serif/files/instrument-serif-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Instrument Serif';
+  font-style: italic;
+  font-weight: 400;
+  font-display: block;
+  src: url('../node_modules/@fontsource/instrument-serif/files/instrument-serif-latin-400-italic.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 100 800;
+  font-display: block;
+  src: url('../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2') format('woff2-variations');
+}
+
+/* === TEMA ===
+   Tinta escura do app + papel creme para o contraste. Laranja-brasa e índigo são os acentos. */
+@theme {
+  --color-ink: #0a0b10;
+  --color-ink-2: #11131b;
+  --color-panel: #181b26;
+  --color-panel-2: #1f2331;
+  --color-line: #2a2f40;
+  --color-paper: #efe5d0;
+  --color-paper-2: #e2d5b9;
+  --color-flame: #ff6a2b;
+  --color-indigo: #6366ff;
+  --color-azure: #2f6bff;
+  --color-mint: #3ee0a1;
+  --color-gold: #ffc247;
+  --color-rose: #ff5c8a;
+  --color-sky: #38bdf8;
+  --font-display: 'Bricolage Grotesque', sans-serif;
+  --font-serif: 'Instrument Serif', serif;
+  --font-mono: 'JetBrains Mono', monospace;
+}
+
+:root {
+  --stage-bg: #05060a;
+  --slide-bg: #0a0b10;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+body {
+  font-family: var(--font-display);
+  -webkit-font-smoothing: antialiased;
+  font-optical-sizing: auto;
+}
+
+/* === SLIDES: atmosfera por tema === */
+.slide {
+  color: #e9ebf3;
+  background: var(--color-ink);
+}
+.slide[data-theme='paper'] {
+  color: var(--color-ink);
+  background:
+    radial-gradient(1400px 900px at 20% 10%, rgba(255, 255, 255, 0.45), transparent 60%),
+    radial-gradient(1100px 800px at 100% 100%, rgba(150, 120, 70, 0.22), transparent 60%),
+    var(--color-paper);
+}
+/* Luz colorida de fundo */
+.slide[data-theme='dark']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(1200px 760px at 92% -12%, rgba(99, 102, 255, 0.3), transparent 62%),
+    radial-gradient(1000px 640px at -8% 108%, rgba(255, 106, 43, 0.17), transparent 62%);
+}
+/* Grade tênue que some nas bordas */
+.slide[data-theme='dark']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px) 0 0 / 96px 96px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px) 0 0 / 96px 96px;
+  mask-image: radial-gradient(ellipse at 70% 40%, #000 20%, transparent 78%);
+}
+/* Papel com grão */
+.slide[data-theme='paper']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.22;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .35  0 0 0 0 .28  0 0 0 0 .18  0 0 0 .9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+/* O conteúdo fica acima da luz e da grade. Só o corpo do slide é posicionado aqui; o resto é Tailwind. */
+.slide > .slide-body {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+}
+
+/* === ENTRADA ESCALONADA: um momento bem orquestrado por slide === */
+.rv {
+  opacity: 0;
+}
+.slide.active .rv {
+  animation: rise 0.95s var(--ease) both;
+  animation-delay: calc(120ms + var(--i, 0) * 110ms);
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(34px);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+.slide.active .rv-pop {
+  animation: pop 0.9s var(--ease) both;
+  animation-delay: calc(200ms + var(--i, 0) * 120ms);
+}
+.rv-pop {
+  opacity: 0;
+}
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(50px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(var(--r, 0deg));
+  }
+  50% {
+    transform: translateY(-14px) rotate(var(--r, 0deg));
+  }
+}
+.float {
+  animation: float 7s ease-in-out infinite;
+  animation-delay: calc(var(--i, 0) * -1.3s);
+}
+
+/* Na impressão tudo aparece de uma vez */
+@media print {
+  .rv,
+  .rv-pop {
+    opacity: 1 !important;
+    animation: none !important;
+  }
+}
+
+/* Deslizar na horizontal troca de slide: o navegador não deve interpretar o gesto como "voltar página"
+   nem como zoom/rolagem. */
+html,
+body,
+.deck-viewport {
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
+/* === CONTROLES (fora do palco) === */
+.deck-controls {
+  transition: opacity 0.4s ease;
+}
+.deck-controls[data-idle='true'] {
+  opacity: 0;
+}

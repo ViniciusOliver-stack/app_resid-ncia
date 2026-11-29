@@ -1,0 +1,5 @@
+data
+apresentacao
+harness
+server/dist
+*.log

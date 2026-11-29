@@ -1,0 +1,44 @@
+@import 'tailwindcss';
+
+/* Tokens do guia de interface (harness/guia_de_interface_e_design.md). */
+@theme {
+  --color-page: #0a0a0a;
+  --color-window: #121212;
+  --color-sidebar-from: #1c1c1c;
+  --color-sidebar-to: #151515;
+  --color-card: #252525;
+  --color-card-hover: #2b2b2b;
+  --color-line: #333333;
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--color-page);
+  color: var(--color-zinc-300);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Rolagem discreta dentro da janela. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #3a3a3a transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-blue-500);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
