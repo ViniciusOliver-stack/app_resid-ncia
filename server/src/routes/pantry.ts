@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { all, get, nowIso, run, tx } from '../db.ts';
 import { isRealDate, today } from '../dates.ts';
 import {
-  AppError, audit, idParam, parseBody, parseOptionalBody, requireAuth, requirePasswordChanged, uniqueViolation, type Ctx, type Env,
+  AppError, audit, idParam, parseBody, parseOptionalBody, rateLimit, requireAuth, requirePasswordChanged, uniqueViolation, type Ctx, type Env,
 } from '../http.ts';
+import { bestProduct, readReceipt, receiptReadingEnabled } from '../services/receipt.ts';
 import { activeUserIds, notify } from '../services/notify.ts';
 import {
   UNITS, addToList, findOrCreateProduct, lastQuantity, markFinished, markLow, mustProduct, pantryOverview, recordPurchase, restoreLast,
@@ -58,7 +59,76 @@ async function tellHouse(productId: number, event: string, title: string, body: 
 
 // ───────────── Despensa
 
-pantry.get('/', async (c) => c.json({ ...(await pantryOverview()), units: UNITS }));
+pantry.get('/', async (c) => c.json({ ...(await pantryOverview()), units: UNITS, scanEnabled: receiptReadingEnabled() }));
+
+// ───────────── Nota de mercado por foto
+
+const MAX_PHOTOS = 4;
+const MAX_PHOTO_BASE64 = 1_400_000; // ~1 MB por foto; o app reduz a imagem antes de enviar
+
+/** Lê as fotos da nota e SUGERE os itens. Não grava nada: quem confere e salva é a pessoa (POST /receipt). */
+pantry.post('/scan', async (c) => {
+  if (!receiptReadingEnabled()) throw new AppError(503, 'scan_disabled', 'A leitura por foto não está configurada neste servidor.');
+  const user = c.get('user');
+  const body = await parseBody(c, z.object({
+    images: z.array(z.object({
+      mime: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+      data: z.string().min(100).max(MAX_PHOTO_BASE64).regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Imagem inválida.'),
+    })).min(1).max(MAX_PHOTOS),
+  }));
+  // Protege a cota gratuita do Google: poucas notas por hora por pessoa.
+  await rateLimit(`scan:${user.id}`, 12, 60 * 60_000);
+
+  const read = await readReceipt(body.images);
+  const products = await all<{ id: number; name: string }>('SELECT id, name FROM products');
+  const items = read.items.map((it) => {
+    const match = bestProduct(it.name, products);
+    return { ...it, productId: match?.id ?? null, productName: match?.name ?? null };
+  });
+  await audit(user.id, 'pantry.scan', null, { photos: body.images.length, items: items.length, totalCents: read.totalCents });
+  return c.json({ store: read.store, date: read.date, totalCents: read.totalCents, items });
+});
+
+/** Grava a nota já conferida: cada linha vira lote na despensa (e, pago com VR, gasto no cartão). Tudo ou nada. */
+pantry.post('/receipt', async (c) => {
+  const user = c.get('user');
+  const body = await parseBody(c, z.object({
+    store: z.string().trim().max(60).nullable().optional(),
+    boughtOn: date.default(() => today()),
+    vrCardId: z.number().int().positive().nullable().optional(),
+    items: z.array(z.object({
+      quantity: qty,
+      priceCents: cents.nullable().optional(),
+    }).and(productRef)).min(1).max(200),
+  }));
+  const vrCardId = await cardForSpending(c, body.vrCardId);
+  if (vrCardId && body.items.some((i) => !i.priceCents)) {
+    throw new AppError(400, 'invalid_input', 'Para descontar do VR, todos os itens precisam de valor.');
+  }
+
+  const result = await tx(async () => {
+    let totalCents = 0;
+    let created = 0;
+    for (const entry of body.items) {
+      const existing = entry.productId === undefined
+        ? await get('SELECT 1 FROM products WHERE name = ?', entry.name!.trim().replace(/\s+/g, ' '))
+        : true;
+      const productId = await resolveProduct(entry);
+      if (!existing) created++;
+      const out = await recordPurchase({
+        productId, quantity: entry.quantity, priceCents: entry.priceCents ?? null, store: body.store, vrCardId,
+        boughtBy: user.id, boughtOn: body.boughtOn, actorId: user.id,
+      });
+      await run(`UPDATE shopping_items SET status = 'comprado', lot_id = ?, closed_at = ? WHERE product_id = ? AND status = 'aberto'`, out.lotId, nowIso(), productId);
+      totalCents += entry.priceCents ?? 0;
+    }
+    return { totalCents, created };
+  });
+  await audit(user.id, 'pantry.receipt', null, {
+    count: body.items.length, newProducts: result.created, totalCents: result.totalCents, store: body.store ?? null, vr: vrCardId !== null,
+  });
+  return c.json({ count: body.items.length, totalCents: result.totalCents, newProducts: result.created }, 201);
+});
 
 /** Entrada direta de estoque, sem passar pela lista ("já tenho", ou compra avulsa). */
 pantry.post('/stock', async (c) => {

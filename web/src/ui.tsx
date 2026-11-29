@@ -239,7 +239,7 @@ export function AvatarStack({ people }: { people: { name: string; color: string 
 
 // ───────────── Modal
 
-export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -250,7 +250,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
       ref={ref}
       onClose={onClose}
       onClick={(e) => e.target === ref.current && onClose()}
-      className="m-auto w-[min(92vw,28rem)] rounded-3xl border border-line bg-window p-0 text-zinc-300 shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm"
+      className={cx('m-auto rounded-3xl border border-line bg-window p-0 text-zinc-300 shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm', wide ? 'w-[min(94vw,56rem)]' : 'w-[min(92vw,28rem)]')}
     >
       <div className="p-6">
         <div className="mb-5 flex items-center justify-between">

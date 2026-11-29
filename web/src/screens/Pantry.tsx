@@ -1,8 +1,9 @@
-import { CheckCircle2, ListPlus, Plus, Search, ShoppingBasket, Undo2, UtensilsCrossed } from 'lucide-react';
+import { CheckCircle2, ListPlus, Plus, ScanLine, Search, ShoppingBasket, Undo2, UtensilsCrossed } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { api, errorMessage, type Product } from '../api.ts';
 import { days, formatBRL, formatDate } from '../money.ts';
 import { Alert, Badge, Button, Card, EmptyState, PageHeader, Wait, cx } from '../ui.tsx';
+import { ReceiptModal } from './Receipt.tsx';
 import { StockModal } from './Stock.tsx';
 
 const STATUS = {
@@ -31,12 +32,13 @@ function forecast(p: Product): { main: string; sub?: string; tone: string } {
 }
 
 export function Pantry() {
-  const [data, setData] = useState<{ products: Product[]; spentThisMonthCents: number }>();
+  const [data, setData] = useState<{ products: Product[]; spentThisMonthCents: number; scanEnabled: boolean }>();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [filter, setFilter] = useState<Filter>('todos');
   const [search, setSearch] = useState('');
   const [stock, setStock] = useState<Product | 'new'>();
+  const [receipt, setReceipt] = useState(false);
   const [busy, setBusy] = useState<number>();
 
   const load = useCallback(async () => {
@@ -96,7 +98,12 @@ export function Pantry() {
       <PageHeader
         title="Despensa"
         subtitle="O que a casa tem, o que está acabando e quando cada coisa deve terminar."
-        action={<Button icon={<Plus size={16} />} onClick={() => setStock('new')}>Adicionar ao estoque</Button>}
+        action={(
+          <div className="flex flex-wrap gap-2">
+            {data?.scanEnabled && <Button variant="secondary" icon={<ScanLine size={16} />} onClick={() => setReceipt(true)}>Ler nota</Button>}
+            <Button icon={<Plus size={16} />} onClick={() => setStock('new')}>Adicionar ao estoque</Button>
+          </div>
+        )}
       />
       {error && <div className="mb-4"><Alert>{error}</Alert></div>}
       {notice && <div className="mb-4"><Alert tone="green">{notice}</Alert></div>}
@@ -217,6 +224,12 @@ export function Pantry() {
       )}
       {products.length > 0 && <p className="mt-3 text-xs text-zinc-600">A previsão usa a duração das últimas 3 compras que já acabaram.</p>}
 
+      {receipt && (
+        <ReceiptModal
+          products={products} onClose={() => setReceipt(false)}
+          onSaved={(message) => { setReceipt(false); setNotice(message); void load(); }}
+        />
+      )}
       {stock && (
         <StockModal
           product={stock === 'new' ? undefined : stock} products={products} onClose={() => setStock(undefined)}

@@ -179,6 +179,16 @@ export type ListItem = {
   closedAt: string | null;
 };
 
+/** O que a leitura de uma nota de mercado sugere. Nada disso está salvo: a pessoa confere antes. */
+export type ScannedItem = { name: string; quantity: number; unit: Unit; totalCents: number | null; productId: number | null; productName: string | null };
+export type ScannedReceipt = { store: string | null; date: string | null; totalCents: number | null; items: ScannedItem[] };
+export type ReceiptInput = {
+  store?: string | null;
+  boughtOn?: string;
+  vrCardId?: number | null;
+  items: { productId?: number; name?: string; unit?: Unit; quantity: number; priceCents?: number | null }[];
+};
+
 export type StockInput = {
   productId?: number;
   name?: string;
@@ -316,7 +326,9 @@ export const api = {
     request<{ id: number }>('POST', `/vr/cards/${id}/transactions`, input),
   deleteVrTransaction: (id: number) => request<void>('DELETE', `/vr/transactions/${id}`),
 
-  pantry: () => request<{ products: Product[]; spentThisMonthCents: number; units: Unit[] }>('GET', '/pantry'),
+  pantry: () => request<{ products: Product[]; spentThisMonthCents: number; units: Unit[]; scanEnabled: boolean }>('GET', '/pantry'),
+  scanReceipt: (images: { mime: string; data: string }[]) => request<ScannedReceipt>('POST', '/pantry/scan', { images }),
+  saveReceipt: (input: ReceiptInput) => request<{ count: number; totalCents: number; newProducts: number }>('POST', '/pantry/receipt', input),
   addStock: (input: StockInput) => request<{ productId: number; lotId: number }>('POST', '/pantry/stock', input),
   markLow: (id: number) => request<{ addedToList: boolean }>('POST', `/pantry/products/${id}/low`),
   markFinished: (id: number) => request<{ addedToList: boolean; durationDays: number }>('POST', `/pantry/products/${id}/finished`, {}),

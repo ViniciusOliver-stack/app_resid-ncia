@@ -30,7 +30,7 @@ app.use(secureHeaders({
     defaultSrc: ["'self'"],
     scriptSrc: ["'self'"],
     styleSrc: ["'self'", "'unsafe-inline'"],
-    imgSrc: ["'self'", 'data:'],
+    imgSrc: ["'self'", 'data:', 'blob:'],
     connectSrc: ["'self'"],
     objectSrc: ["'none'"],
     baseUri: ["'self'"],
@@ -43,7 +43,11 @@ app.use(secureHeaders({
 }));
 
 const api = new Hono<Env>();
-api.use(bodyLimit({ maxSize: 64 * 1024 }));
+// A leitura de nota recebe fotos (a Vercel aceita no máximo 4,5 MB por requisição); o resto da API é só JSON pequeno.
+const SCAN_BODY_MAX = 4 * 1024 * 1024 + 400 * 1024;
+const smallBody = bodyLimit({ maxSize: 64 * 1024 });
+const photoBody = bodyLimit({ maxSize: SCAN_BODY_MAX });
+api.use((c, next) => (c.req.path.endsWith('/pantry/scan') ? photoBody(c, next) : smallBody(c, next)));
 api.use(sameOrigin);
 api.use(async (c, next) => {
   await next();

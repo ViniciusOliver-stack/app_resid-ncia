@@ -43,6 +43,11 @@ export const config = {
   dbToken: env.TURSO_AUTH_TOKEN,
   /** Rodando como função da Vercel (sem disco para gravar e sem processo longo). */
   serverless: Boolean(env.VERCEL),
+  /** Leitura de nota por foto (Gemini). Sem a chave, o recurso fica desligado. */
+  gemini: {
+    apiKey: env.GEMINI_API_KEY,
+    model: env.GEMINI_MODEL ?? 'gemini-2.5-flash',
+  },
   /** Senha da rota /api/cron/alerts. Sem ela a rota não funciona. */
   cronSecret: env.CRON_SECRET,
   /** Fuso da casa: define "hoje" e o mês corrente. */

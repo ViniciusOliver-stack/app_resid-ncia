@@ -1,9 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "npm install --include=dev",
+  "installCommand": "npm install --include=dev --workspaces --include-workspace-root",
   "buildCommand": "npm run build:vercel",
   "outputDirectory": "web/dist",
-  "functions": { "api/index.mjs": { "maxDuration": 30 } },
+  "functions": { "api/index.mjs": { "maxDuration": 60 } },
   "rewrites": [
     { "source": "/api/:path*", "destination": "/api" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
