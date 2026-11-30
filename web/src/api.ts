@@ -43,6 +43,8 @@ export type Charge = {
   createdBy: number;
   /** Foto do boleto/conta, se houver: abre em /api/attachments/<id>. */
   attachmentId: number | null;
+  /** Morador que recebe as partes dos outros (quem adiantou a compra); null = ninguém entre os moradores. */
+  payeeId: number | null;
   tags: Tag[];
   shares: ChargeShare[];
 };
@@ -342,9 +344,9 @@ export const api = {
   monthCharges: (month: string) => request<{ month: string; charges: Charge[] }>('GET', `/finance/charges?kind=fixa&month=${month}`),
   purchases: (archived = false) => request<{ charges: Charge[] }>('GET', `/finance/charges?kind=compra${archived ? '&archived=1' : ''}`),
   openCharges: () => request<{ charges: Charge[] }>('GET', '/finance/open'),
-  createPurchase: (input: { title: string; description: string | null; icon: string; totalCents: number; store: string | null; dueDate: string | null; tagIds: number[]; division: Division; attachmentId?: number | null }) =>
+  createPurchase: (input: { title: string; description: string | null; icon: string; totalCents: number; store: string | null; dueDate: string | null; tagIds: number[]; division: Division; attachmentId?: number | null; payeeId?: number | null }) =>
     request<{ charge: Charge }>('POST', '/finance/charges', input),
-  updateCharge: (id: number, patch: Partial<{ title: string; description: string | null; icon: string; store: string | null; dueDate: string | null; totalCents: number; tagIds: number[]; division: Division; releasePayments: boolean }>) =>
+  updateCharge: (id: number, patch: Partial<{ title: string; description: string | null; icon: string; store: string | null; dueDate: string | null; totalCents: number; tagIds: number[]; division: Division; releasePayments: boolean; payeeId: number | null }>) =>
     request<{ charge: Charge; releasedCents: number }>('PATCH', `/finance/charges/${id}`, patch),
   vr: () => request<{ cards: VrCard[]; house: VrHouse }>('GET', '/vr'),
   createCard: (input: { userId?: number; label: string; rechargeDay: number; rechargeAmountCents: number; initialBalanceCents: number }) =>

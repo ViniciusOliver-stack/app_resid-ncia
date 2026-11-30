@@ -77,11 +77,11 @@ Faça o deploy. Se o endereço que a Vercel der for diferente do `APP_ORIGIN`, c
 
 ## Ler nota de mercado por foto
 
-Na **Despensa**, o botão **Ler nota** recebe até 4 fotos da nota fiscal, o Gemini (Google) lê item por item e o app mostra uma lista para você **conferir e corrigir** antes de lançar no estoque (e no VR, se for o caso). Nada é salvo sem a sua confirmação, e as fotos não ficam guardadas.
+Na **Despensa**, o botão **Ler nota** recebe até 4 arquivos da nota fiscal (foto, **PDF** ou o **XML** da NF-e, que dá a leitura mais exata), o Gemini (Google) lê item por item e o app mostra uma lista para você **conferir e corrigir** antes de lançar no estoque (e no VR, se for o caso). Nada é salvo sem a sua confirmação, e os arquivos da nota não ficam guardados. Boletos e comprovantes aceitam foto ou PDF (até cerca de 1 MB).
 
 1. Crie uma chave grátis em aistudio.google.com/apikey.
 2. Cadastre `GEMINI_API_KEY` (no `server/.env` ou nas variáveis da Vercel) e faça Redeploy. Sem a chave o botão não aparece.
-3. Se o Google aposentar o modelo padrão, o app avisa "O modelo ... não existe mais": defina `GEMINI_MODEL` com o nome atual.
+3. O modelo é escolhido sozinho: o app pergunta ao Google qual "flash" estável existe e usa o de maior versão, e troca sozinho se um sair do ar. Só defina `GEMINI_MODEL` se quiser fixar um modelo específico.
 
 Limites: 12 leituras por hora por pessoa (para não esgotar a cota gratuita). **Privacidade:** no plano gratuito o Google pode usar as imagens para melhorar seus modelos; por isso o app avisa para não fotografar CPF nem cartão.
 
@@ -164,7 +164,7 @@ ativar as notificações de novo.
 ## Desenvolvimento
 
 ```powershell
-npm test            # 73 testes do servidor (regras de dinheiro, segurança, alertas)
+npm test            # 76 testes do servidor (regras de dinheiro, segurança, alertas)
 npm run typecheck   # servidor e front
 npm run build       # compila o front
 node scripts/make-icons.mjs   # regera os ícones do app

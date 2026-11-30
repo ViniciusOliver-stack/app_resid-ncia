@@ -156,6 +156,24 @@ test('eventos: compra com outras pessoas, pagamento da parte de outro, repasse e
   assert.equal((await titles(vini)).some((t) => t.includes('passou Sabão')), false, 'atribuir a si mesmo não notifica');
 });
 
+test('quem recebe: padrão é quem criou, vira aviso para os outros e aceita trocar ou ficar sem ninguém', async () => {
+  const padrao = await ana.call('POST', '/finance/charges', { title: 'Mesa', totalCents: 60000, division: { participants: [ids.ana, ids.leo] } });
+  assert.equal(padrao.json.charge.payeeId, ids.ana, 'sem informar, quem recebe é quem criou');
+  assert.ok((await leo.call('GET', '/notifications')).json.notifications.some((n: any) => n.body.includes('Pague a Ana')));
+
+  const outro = await ana.call('POST', '/finance/charges', { title: 'Cadeira', totalCents: 20000, payeeId: ids.leo, division: { participants: [ids.ana, ids.leo] } });
+  assert.equal(outro.json.charge.payeeId, ids.leo);
+
+  const nenhum = await ana.call('POST', '/finance/charges', { title: 'Taxa', totalCents: 5000, payeeId: null });
+  assert.equal(nenhum.json.charge.payeeId, null, 'null = pago direto à empresa');
+
+  const troca = await ana.call('PATCH', `/finance/charges/${nenhum.json.charge.id}`, { payeeId: ids.leo });
+  assert.equal(troca.json.charge.payeeId, ids.leo);
+
+  const invalido = await ana.call('POST', '/finance/charges', { title: 'Lixo', totalCents: 1000, payeeId: 9999 });
+  assert.equal(invalido.status, 400);
+});
+
 test('alerta de vencimento: avisa uma vez, para quem deve, e repete a vencida a cada 7 dias', async () => {
   const soon = await vini.call('POST', '/finance/charges', { title: 'Internet', totalCents: 12000, dueDate: addDays(now, 2), division: { participants: [ids.ana, ids.leo] } });
   const late = await vini.call('POST', '/finance/charges', { title: 'Seguro', totalCents: 6000, dueDate: addDays(now, -3), division: { participants: [ids.ana, ids.leo] } });

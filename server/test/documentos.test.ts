@@ -158,7 +158,8 @@ test('ler o boleto: o valor da linha digitável vence o que a IA leu na imagem e
 
 test('linha digitável com dígito errado: usa a leitura da imagem e avisa', async () => {
   const line = bancario(factorFor(addDays(today(), 5)), 10000);
-  const bad = line.slice(0, 40) + (line[40] === '1' ? '2' : '1') + line.slice(41);
+  // Troca o dígito verificador geral (posição 32): com certeza não bate, em qualquer data.
+  const bad = line.slice(0, 32) + (line[32] === '1' ? '2' : '1') + line.slice(33);
   setDocumentReader(async () => ({ title: 'Boleto', amountCents: 10000, dueDate: addDays(today(), 5), code: bad, category: 'outros' }));
   const res = await ana.call('POST', '/finance/scan/boleto', { image: PHOTO });
   assert.equal(res.json.fromCode, false);
@@ -194,6 +195,17 @@ test('ninguém usa a foto de outra pessoa nem de outro tipo', async () => {
   const payment = await ana.call('POST', '/finance/payments', { amountCents: 9000, method: 'pix', mode: 'credit', attachmentId: scan.json.attachmentId });
   assert.equal(payment.status, 400, 'foto de boleto não serve como comprovante de pagamento');
   assert.equal((await all<{ n: number }>('SELECT count(*) AS n FROM payments'))[0]!.n, 0, 'e o pagamento não é registrado');
+});
+
+test('boleto em PDF entra e fica guardado como PDF; XML não vale para boleto', async () => {
+  setDocumentReader(async () => ({ title: 'Luz', amountCents: 9000, code: null }));
+  const pdf = { mime: 'application/pdf', data: Buffer.concat([Buffer.from('%PDF-1.7 '), Buffer.alloc(400, 3)]).toString('base64') };
+  const res = await ana.call('POST', '/finance/scan/boleto', { image: pdf });
+  assert.equal(res.status, 200, JSON.stringify(res.json));
+  const file = await ana.raw('GET', `/attachments/${res.json.attachmentId}`);
+  assert.equal(file.headers.get('content-type'), 'application/pdf');
+  assert.equal((await ana.call('POST', '/finance/scan/boleto', { image: { mime: 'text/xml', data: pdf.data } })).status, 400);
+  assert.equal((await ana.call('POST', '/finance/scan/boleto', { image: { mime: 'application/pdf', data: PHOTO.data } })).status, 400, 'conteúdo que não é PDF é recusado');
 });
 
 test('só imagem de verdade entra: HTML ou texto com tipo trocado é recusado', async () => {

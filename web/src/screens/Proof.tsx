@@ -1,7 +1,7 @@
 import { FileCheck2, ImageUp, ScanLine } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, errorMessage, type BoletoReading, type Charge, type ComprovanteReading } from '../api.ts';
-import { compressPhoto } from '../image.ts';
+import { ACCEPT_DOCS, prepareFile } from '../image.ts';
 import { useMembers } from '../members.tsx';
 import { formatBRL, formatDate } from '../money.ts';
 import { Alert, Button, Modal } from '../ui.tsx';
@@ -36,7 +36,7 @@ export function ScanButton<T>({ label, kind, onRead, onError, variant = 'seconda
     if (!file) return;
     setBusy(true);
     try {
-      const photo = await compressPhoto(file, PHOTO_CHARS);
+      const photo = await prepareFile(file, PHOTO_CHARS);
       const reading = kind === 'boleto' ? await api.scanBoleto(photo) : await api.scanComprovante(photo);
       onRead(reading as T);
     } catch (err) {
@@ -49,7 +49,7 @@ export function ScanButton<T>({ label, kind, onRead, onError, variant = 'seconda
 
   return (
     <>
-      <input ref={input} type="file" accept="image/*" className="hidden" onChange={(e) => void pick(e.target.files?.[0])} />
+      <input ref={input} type="file" accept={ACCEPT_DOCS} className="hidden" onChange={(e) => void pick(e.target.files?.[0])} />
       <Button
         variant={variant} size={size} loading={busy} icon={<ScanLine size={size === 'sm' ? 14 : 16} />}
         className={block ? 'w-full' : undefined} onClick={() => input.current?.click()}
@@ -63,6 +63,7 @@ export function ScanButton<T>({ label, kind, onRead, onError, variant = 'seconda
 /** Botão "Ver boleto/comprovante" que abre a foto guardada. Todos os moradores veem. */
 export function ProofLink({ attachmentId, label, size = 'sm' }: { attachmentId: number; label: string; size?: 'sm' | 'md' }) {
   const [open, setOpen] = useState(false);
+  const [pdf, setPdf] = useState(false); // a imagem não carregou: é um PDF
   const url = `/api/attachments/${attachmentId}`;
   return (
     <>
@@ -71,9 +72,13 @@ export function ProofLink({ attachmentId, label, size = 'sm' }: { attachmentId: 
         <Modal title={label} onClose={() => setOpen(false)} wide>
           <div className="space-y-3">
             <div className="max-h-[70vh] overflow-auto rounded-2xl border border-line bg-black">
-              <img src={url} alt={label} className="mx-auto block max-w-full" />
+              {pdf ? (
+                <p className="p-6 text-center text-sm text-zinc-300">Este comprovante é um PDF. Use o link abaixo para abrir.</p>
+              ) : (
+                <img src={url} alt={label} onError={() => setPdf(true)} className="mx-auto block max-w-full" />
+              )}
             </div>
-            <a href={url} target="_blank" rel="noreferrer" className="inline-block text-sm text-blue-400 hover:underline">Abrir em tamanho real</a>
+            <a href={url} target="_blank" rel="noreferrer" className="inline-block text-sm text-blue-400 hover:underline">{pdf ? 'Abrir o PDF' : 'Abrir em tamanho real'}</a>
           </div>
         </Modal>
       )}
@@ -124,7 +129,7 @@ export function AttachBoletoModal({ charge, onClose, onDone }: { charge: Charge;
         {!reading ? (
           <>
             <p className="text-sm text-zinc-400">
-              Fotografe o boleto ou a conta. A foto fica guardada e todos os moradores conseguem abrir, como comprovante.
+              Fotografe o boleto ou a conta, ou escolha o PDF. O arquivo fica guardado e todos os moradores conseguem abrir, como comprovante.
             </p>
             {error && <Alert>{error}</Alert>}
             <ScanButton<BoletoReading> label="Tirar ou escolher foto" kind="boleto" block variant="primary" onRead={setReading} onError={setError} />

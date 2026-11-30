@@ -46,7 +46,8 @@ export const config = {
   /** Leitura de nota por foto (Gemini). Sem a chave, o recurso fica desligado. */
   gemini: {
     apiKey: env.GEMINI_API_KEY,
-    model: env.GEMINI_MODEL ?? 'gemini-2.5-flash',
+    /** Vazio = o app pergunta ao Google qual modelo "flash" está disponível (os nomes mudam com o tempo). */
+    model: env.GEMINI_MODEL?.trim() || undefined,
   },
   /** Senha da rota /api/cron/alerts. Sem ela a rota não funciona. */
   cronSecret: env.CRON_SECRET,

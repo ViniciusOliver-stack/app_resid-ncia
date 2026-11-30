@@ -1,7 +1,7 @@
 import { Camera, ImagePlus, Plus, ScanLine, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorMessage, type Product, type ScannedReceipt, type Unit } from '../api.ts';
-import { compressPhoto, type Photo } from '../image.ts';
+import { ACCEPT_DOCS_XML, prepareFile, type Photo } from '../image.ts';
 import { useMembers } from '../members.tsx';
 import { centsToInput, formatBRL, parseBRL, todayIso } from '../money.ts';
 import { Alert, Button, Field, Modal, Select, cx } from '../ui.tsx';
@@ -10,7 +10,8 @@ import { UNIT_LABELS, useSpendableCards } from './Stock.tsx';
 const MAX_PHOTOS = 4;
 const TOTAL_CHARS = 4_000_000; // o corpo da requisição na Vercel passa de ~4,5 MB e dá erro
 
-type Shot = { id: number; url: string; photo: Photo };
+/** `url` vazio = PDF ou XML (sem miniatura); `label` diz qual. */
+type Shot = { id: number; url: string; photo: Photo; label?: string };
 
 type Row = {
   key: number;
@@ -55,7 +56,7 @@ export function ReceiptModal({ products, onClose, onSaved }: {
   // Libera as miniaturas ao fechar.
   const urls = useRef<string[]>([]);
   urls.current = shots.map((s) => s.url);
-  useEffect(() => () => urls.current.forEach((u) => URL.revokeObjectURL(u)), []);
+  useEffect(() => () => urls.current.filter(Boolean).forEach((u) => URL.revokeObjectURL(u)), []);
 
   const perPhoto = Math.floor(Math.min(1_300_000, TOTAL_CHARS / Math.max(1, MAX_PHOTOS)));
 
@@ -69,7 +70,8 @@ export function ReceiptModal({ products, onClose, onSaved }: {
       if (list.length > room) setError(`Cabem até ${MAX_PHOTOS} fotos por nota. As que passaram foram ignoradas.`);
       const added: Shot[] = [];
       for (const file of files) {
-        added.push({ id: ++shotKey, url: URL.createObjectURL(file), photo: await compressPhoto(file, perPhoto) });
+        const photo = await prepareFile(file, perPhoto, true);
+        added.push({ id: ++shotKey, url: photo.mime === 'image/jpeg' ? URL.createObjectURL(file) : '', photo, label: photo.mime === 'text/xml' ? 'XML' : 'PDF' });
       }
       setShots((cur) => [...cur, ...added]);
     } catch (err) {
@@ -84,7 +86,7 @@ export function ReceiptModal({ products, onClose, onSaved }: {
   const removeShot = (id: number) => {
     setShots((cur) => {
       const gone = cur.find((s) => s.id === id);
-      if (gone) URL.revokeObjectURL(gone.url);
+      if (gone?.url) URL.revokeObjectURL(gone.url);
       return cur.filter((s) => s.id !== id);
     });
   };
@@ -159,15 +161,20 @@ export function ReceiptModal({ products, onClose, onSaved }: {
         <div className="space-y-4">
           <p className="text-sm text-zinc-400">
             Fotografe a nota de cima para baixo. Se ela for longa, tire várias fotos (até {MAX_PHOTOS}) com um pedacinho repetido entre elas.
+            Se você tem o <strong className="font-medium text-white">PDF ou o XML</strong> da nota fiscal (DANFE), envie o arquivo: a leitura sai bem mais exata.
           </p>
           <input ref={camera} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void addFiles(e.target.files)} />
-          <input ref={gallery} type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" onChange={(e) => void addFiles(e.target.files)} />
+          <input ref={gallery} type="file" accept={ACCEPT_DOCS_XML} multiple className="hidden" onChange={(e) => void addFiles(e.target.files)} />
 
           {shots.length > 0 && (
             <ul className="grid grid-cols-4 gap-2">
               {shots.map((s, i) => (
                 <li key={s.id} className="relative aspect-[3/4] overflow-hidden rounded-2xl border border-line bg-black">
-                  <img src={s.url} alt={`Foto ${i + 1} da nota`} className="size-full object-cover" />
+                  {s.url ? (
+                    <img src={s.url} alt={`Foto ${i + 1} da nota`} className="size-full object-cover" />
+                  ) : (
+                    <span className="grid size-full place-items-center text-sm font-semibold text-zinc-300">{s.label}</span>
+                  )}
                   <span className="absolute bottom-1 left-1 rounded-full bg-black/70 px-2 text-xs text-white">{i + 1}</span>
                   <button
                     type="button" onClick={() => removeShot(s.id)} aria-label={`Remover foto ${i + 1}`}
@@ -182,14 +189,14 @@ export function ReceiptModal({ products, onClose, onSaved }: {
 
           <div className="grid grid-cols-2 gap-3">
             <Button variant="secondary" icon={<Camera size={16} />} loading={preparing} disabled={shots.length >= MAX_PHOTOS} onClick={() => camera.current?.click()}>Tirar foto</Button>
-            <Button variant="secondary" icon={<ImagePlus size={16} />} loading={preparing} disabled={shots.length >= MAX_PHOTOS} onClick={() => gallery.current?.click()}>Da galeria</Button>
+            <Button variant="secondary" icon={<ImagePlus size={16} />} loading={preparing} disabled={shots.length >= MAX_PHOTOS} onClick={() => gallery.current?.click()}>Galeria, PDF ou XML</Button>
           </div>
           <p className="text-xs text-zinc-500">
-            As fotos são enviadas ao Google (Gemini) só para a leitura e não ficam guardadas no app. Evite fotografar CPF ou dados de cartão.
+            Os arquivos são enviados ao Google (Gemini) só para a leitura e não ficam guardados no app. Evite enviar CPF ou dados de cartão.
           </p>
           {error && <Alert>{error}</Alert>}
           <Button icon={<ScanLine size={16} />} className="w-full" disabled={shots.length === 0 || preparing} onClick={() => void read()}>
-            Ler {shots.length > 1 ? `${shots.length} fotos` : 'nota'}
+            Ler {shots.length > 1 ? `${shots.length} arquivos` : 'nota'}
           </Button>
         </div>
       )}

@@ -73,8 +73,8 @@ pantry.post('/scan', async (c) => {
   const user = c.get('user');
   const body = await parseBody(c, z.object({
     images: z.array(z.object({
-      mime: z.enum(['image/jpeg', 'image/png', 'image/webp']),
-      data: z.string().min(100).max(MAX_PHOTO_BASE64).regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Imagem inválida.'),
+      mime: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf', 'text/xml']),
+      data: z.string().min(40).max(MAX_PHOTO_BASE64).regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Imagem inválida.'),
     })).min(1).max(MAX_PHOTOS),
   }));
   // Protege a cota gratuita do Google: poucas notas por hora por pessoa.

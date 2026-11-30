@@ -69,7 +69,7 @@ export const receiptReadingEnabled = (): boolean => Boolean(config.gemini.apiKey
 /** Chama o Gemini com as fotos da nota. Devolve o JSON já decodificado (a validação fica com `readReceipt`). */
 const geminiReader: ReceiptReader = (images) => askGemini({
   system: SYSTEM,
-  text: `Estas ${images.length === 1 ? 'é a foto' : `são as ${images.length} fotos, em ordem,`} da nota. Liste os itens comprados.`,
+  text: `${images.length === 1 ? 'Segue o arquivo' : `Seguem os ${images.length} arquivos, em ordem,`} da nota (foto, PDF ou XML da nota fiscal eletrônica; no XML, os itens ficam em <det>, com xProd, qCom, uCom e vProd, e o total em vNF). Liste os itens comprados.`,
   schema: SCHEMA,
   images,
 });

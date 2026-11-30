@@ -114,6 +114,8 @@ function PurchaseForm({ charge, onClose, onSaved }: { charge?: Charge; onClose: 
   const [total, setTotal] = useState(charge ? centsToInput(charge.totalCents) : '');
   const [store, setStore] = useState(charge?.store ?? '');
   const [dueDate, setDueDate] = useState(charge?.dueDate ?? '');
+  // Quem recebe: o morador que adiantou o dinheiro. '' = ninguém entre os moradores (ex.: boleto pago direto à empresa).
+  const [payee, setPayee] = useState<string>(charge ? String(charge.payeeId ?? '') : String(me.id));
   const [chosen, setChosen] = useState<number[]>(charge ? charge.shares.map((s) => s.userId) : [me.id]);
   const [custom, setCustom] = useState<Record<number, string>>(
     charge ? Object.fromEntries(charge.shares.map((s) => [s.userId, centsToInput(s.amountCents)])) : {},
@@ -154,7 +156,7 @@ function PurchaseForm({ charge, onClose, onSaved }: { charge?: Charge; onClose: 
     setError('');
     setBusy(true);
     try {
-      const text = { title: title.trim(), description: description.trim() || null, icon, store: store.trim() || null, dueDate: dueDate || null, tagIds };
+      const text = { title: title.trim(), description: description.trim() || null, icon, store: store.trim() || null, dueDate: dueDate || null, tagIds, payeeId: payee ? Number(payee) : null };
       if (charge) {
         const res = await api.updateCharge(charge.id, {
           ...text,
@@ -233,6 +235,18 @@ function PurchaseForm({ charge, onClose, onSaved }: { charge?: Charge; onClose: 
         </div>
         <Field label="Vencimento (opcional)" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
         <TagPicker selected={tagIds} onChange={setTagIds} />
+
+        <label className="block">
+          <span className="pl-4 text-xs font-medium text-zinc-400">Quem recebe (a quem os outros pagam)</span>
+          <select
+            value={payee} onChange={(e) => setPayee(e.target.value)}
+            className="mt-1.5 h-11 w-full rounded-full border border-line bg-card px-4 text-sm text-white"
+          >
+            {members.map((m) => <option key={m.id} value={m.id}>{m.displayName}{m.id === me.id ? ' (você)' : ''}</option>)}
+            <option value="">Ninguém (pago direto à empresa)</option>
+          </select>
+          <span className="mt-1 block pl-4 text-xs text-zinc-500">Quem adiantou o dinheiro. Os outros moradores veem para quem devem pagar a parte deles.</span>
+        </label>
 
         <fieldset className="space-y-2">
           <legend className="pl-4 text-xs font-medium text-zinc-400">Quem divide</legend>

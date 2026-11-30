@@ -21,6 +21,7 @@ type ChargeRow = {
   created_by: number;
   created_at: string;
   attachment_id: number | null;
+  payee_id: number | null;
 };
 
 const CHARGE_SELECT = `
@@ -57,6 +58,8 @@ export type ChargeView = {
   archived: boolean;
   createdBy: number;
   attachmentId: number | null;
+  /** Morador que recebe as partes dos outros (quem adiantou a compra). null = ninguém entre os moradores. */
+  payeeId: number | null;
   tags: TagView[];
   shares: ChargeShareView[];
 };
@@ -86,7 +89,7 @@ export async function viewCharges(rows: ChargeRow[]): Promise<ChargeView[]> {
     return {
       id: r.id, kind: r.kind, recurringId: r.recurring_id, competence: r.competence, title: r.title,
       description: r.description, icon: r.icon, totalCents: r.total_cents, paidCents, store: r.store_name,
-      dueDate: r.due_date, archived: r.archived_at !== null, createdBy: r.created_by, attachmentId: r.attachment_id, shares: own,
+      dueDate: r.due_date, archived: r.archived_at !== null, createdBy: r.created_by, attachmentId: r.attachment_id, payeeId: r.payee_id, shares: own,
       tags: tagRows.filter((t) => t.charge_id === r.id).map((t) => ({ id: t.id, name: t.name, color: t.color })),
       status: settled ? 'paga' : r.due_date && r.due_date < now ? 'vencida' : 'pendente',
     };
@@ -125,6 +128,14 @@ export const billTagIds = async (billId: number): Promise<number[]> =>
 
 // ───────────── Divisão
 
+/** Quem recebe precisa ser um morador ativo. */
+export async function checkPayee(payeeId: number | null | undefined): Promise<void> {
+  if (!payeeId) return;
+  if (!(await get('SELECT 1 FROM users WHERE id = ? AND active = 1', payeeId))) {
+    throw new AppError(400, 'invalid_input', 'Quem recebe precisa ser um morador ativo.');
+  }
+}
+
 export async function validateShares(totalCents: number, shares: Share[]): Promise<void> {
   if (shares.length === 0) throw new AppError(400, 'invalid_input', 'Escolha pelo menos um morador para dividir.');
   if (new Set(shares.map((s) => s.userId)).size !== shares.length) {
@@ -157,6 +168,7 @@ export type NewCharge = {
   store?: string | null;
   dueDate?: string | null;
   createdBy: number;
+  payeeId?: number | null;
   shares: Share[];
   tagIds?: number[];
 };
@@ -165,10 +177,11 @@ export async function createCharge(input: NewCharge): Promise<number> {
   await validateShares(input.totalCents, input.shares);
   return await tx(async () => {
     const { id } = await run(
-      `INSERT INTO charges (kind, recurring_id, competence, title, description, icon, total_cents, store_id, due_date, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO charges (kind, recurring_id, competence, title, description, icon, total_cents, store_id, due_date, created_by, created_at, payee_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       input.kind, input.recurringId ?? null, input.competence ?? null, input.title, input.description ?? null,
       input.icon, input.totalCents, await storeId(input.store), input.dueDate ?? null, input.createdBy, nowIso(),
+      input.payeeId ?? null,
     );
     for (const s of input.shares) {
       await run('INSERT INTO charge_shares (charge_id, user_id, amount_cents) VALUES (?, ?, ?)', id, s.userId, s.amountCents);

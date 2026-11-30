@@ -28,6 +28,7 @@ export function ChargeCard({ charge, onPay, actions, onChanged }: {
   const status = STATUS[charge.status];
   const percent = charge.totalCents === 0 ? 0 : (charge.paidCents / charge.totalCents) * 100;
   const mine = charge.shares.find((s) => s.userId === me.id);
+  const payee = charge.payeeId ? byId(charge.payeeId) : undefined;
   const canAttach = scanOn && (!!mine || charge.createdBy === me.id || me.role === 'admin');
 
   return (
@@ -57,6 +58,13 @@ export function ChargeCard({ charge, onPay, actions, onChanged }: {
         </div>
         <ProgressBar percent={percent} tone={status.bar} label={`${charge.title}: ${Math.round(percent)}% pago`} />
       </div>
+
+      {payee && (
+        <p className="mt-3 inline-flex items-center gap-1.5 text-xs text-zinc-400">
+          <Avatar name={payee.displayName} color={payee.color} size="sm" />
+          {payee.id === me.id ? 'Você recebe as partes dos outros' : `Pagar a ${payee.displayName}`}
+        </p>
+      )}
 
       <ul className="mt-4 space-y-2 border-t border-line pt-4">
         {charge.shares.map((s) => {

@@ -2,7 +2,7 @@
  * Reduz a foto antes de enviar: o celular tira imagens de vários MB e a Vercel só aceita ~4,5 MB por requisição.
  * Mantém a resolução alta o bastante para ler letra miúda de nota fiscal.
  */
-export type Photo = { mime: 'image/jpeg'; data: string };
+export type Photo = { mime: 'image/jpeg' | 'application/pdf' | 'text/xml'; data: string };
 
 const STEPS: { side: number; quality: number }[] = [
   { side: 2200, quality: 0.82 },
@@ -23,6 +23,27 @@ function toBase64(blob: Blob): Promise<string> {
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(blob);
   });
+}
+
+/** Tipos de arquivo aceitos no seletor: foto, PDF e (só na nota de mercado) XML. */
+export const ACCEPT_DOCS = 'image/*,application/pdf';
+export const ACCEPT_DOCS_XML = 'image/*,application/pdf,text/xml,application/xml,.xml';
+
+/**
+ * Prepara um arquivo para envio: foto é reduzida; PDF e XML vão como estão (só confere o tamanho).
+ * `allowXml`: o XML só faz sentido na nota fiscal de mercado.
+ */
+export async function prepareFile(file: File, maxChars: number, allowXml = false): Promise<Photo> {
+  const name = file.name.toLowerCase();
+  const isPdf = file.type === 'application/pdf' || name.endsWith('.pdf');
+  const isXml = file.type.includes('xml') || name.endsWith('.xml');
+  if (!isPdf && !isXml) return compressPhoto(file, maxChars);
+  if (isXml && !allowXml) throw new Error('Aqui só aceito foto ou PDF. O XML vale apenas para a nota de mercado.');
+  const data = await toBase64(file);
+  if (data.length > maxChars) {
+    throw new Error(`O ${isPdf ? 'PDF' : 'XML'} é grande demais (limite de cerca de ${Math.floor((maxChars * 0.75) / 1024)} KB). Tire uma foto no lugar.`);
+  }
+  return { mime: isPdf ? 'application/pdf' : 'text/xml', data };
 }
 
 /** `maxChars`: tamanho máximo do texto base64 de cada foto. */

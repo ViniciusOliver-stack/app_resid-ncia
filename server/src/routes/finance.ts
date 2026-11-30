@@ -6,11 +6,11 @@ import {
   AppError, audit, findUser, idParam, parseBody, requireAuth, requirePasswordChanged, uniqueViolation, type Ctx, type Env,
 } from '../http.ts';
 import {
-  createCharge, creditOf, equalShares, ensureMonth, findCharge, hasAllocations, leftovers, listCharges, pairwiseDebts,
+  checkPayee, createCharge, creditOf, equalShares, ensureMonth, findCharge, hasAllocations, leftovers, listCharges, pairwiseDebts,
   recalcCharge, registerPayment, releaseCharge, setChargeTags, storeId, useCredit, viewCharges,
 } from '../services/finance.ts';
 import { formatBRL } from '../money.ts';
-import { linkAttachment, storeAttachment } from '../services/attachments.ts';
+import { assertFileType, linkAttachment, storeAttachment } from '../services/attachments.ts';
 import { documentReadingEnabled, readBoleto, readComprovante } from '../services/documents.ts';
 import { scanLimit } from '../services/gemini.ts';
 import { notify } from '../services/notify.ts';
@@ -59,7 +59,7 @@ const tagIds = z.array(z.number().int().positive()).max(8);
 
 const photo = z.object({
   image: z.object({
-    mime: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+    mime: z.enum(['image/jpeg', 'image/png', 'image/webp', 'application/pdf']),
     data: z.string().min(100).max(1_400_000).regex(/^[A-Za-z0-9+/]+={0,2}$/, 'Imagem inválida.'),
   }),
 });
@@ -72,6 +72,7 @@ finance.post('/scan/boleto', async (c) => {
   if (!documentReadingEnabled()) throw new AppError(503, 'scan_disabled', 'A leitura por foto não está configurada neste servidor.');
   const user = c.get('user');
   const { image } = await parseBody(c, photo);
+  assertFileType(image.data, image.mime); // antes de gastar uma leitura
   await scanLimit(user.id);
   const reading = await readBoleto(image);
   const attachmentId = await storeAttachment('boleto', image.data, user.id);
@@ -84,6 +85,7 @@ finance.post('/scan/comprovante', async (c) => {
   if (!documentReadingEnabled()) throw new AppError(503, 'scan_disabled', 'A leitura por foto não está configurada neste servidor.');
   const user = c.get('user');
   const { image } = await parseBody(c, photo);
+  assertFileType(image.data, image.mime); // antes de gastar uma leitura
   await scanLimit(user.id);
   const reading = await readComprovante(image);
   const attachmentId = await storeAttachment('comprovante', image.data, user.id);
@@ -135,7 +137,10 @@ finance.post('/charges', async (c) => {
     tagIds: tagIds.default([]),
     division: sharesInput.optional(), // sem isso, o item é só de quem cria
     attachmentId: z.number().int().positive().nullable().optional(), // foto do boleto lida antes (POST /scan/boleto)
+    payeeId: z.number().int().positive().nullable().optional(), // quem recebe; sem isso, quem cria. null = ninguém entre os moradores
   }));
+  const payeeId = body.payeeId === undefined ? user.id : body.payeeId;
+  await checkPayee(payeeId);
   const shares = !body.division
     ? equalShares(body.totalCents, [user.id])
     : 'participants' in body.division
@@ -145,16 +150,19 @@ finance.post('/charges', async (c) => {
     const id = await tx(async () => {
       const created = await createCharge({
         kind: 'compra', title: body.title, description: body.description, icon: body.icon, totalCents: body.totalCents,
-        store: body.store, dueDate: body.dueDate, createdBy: user.id, shares, tagIds: body.tagIds,
+        store: body.store, dueDate: body.dueDate, createdBy: user.id, payeeId, shares, tagIds: body.tagIds,
       });
       if (body.attachmentId) await linkAttachment('charges', created, body.attachmentId, user.id);
       return created;
     });
     await audit(user.id, 'charge.create', id, { title: body.title, totalCents: body.totalCents, people: shares.length });
+    const payeeName = payeeId ? (await findUser(payeeId))?.display_name : undefined;
     for (const s of shares.filter((x) => x.userId !== user.id)) {
+      if (s.userId === payeeId) continue; // quem recebe não deve a si mesmo
       await notify([s.userId], {
         kind: 'conta', link: 'purchases', dedupeKey: `charge-new:${id}:${s.userId}`,
-        title: `${user.display_name} adicionou ${body.title}`, body: `Sua parte: ${formatBRL(s.amountCents)}.`,
+        title: `${user.display_name} adicionou ${body.title}`,
+        body: `Sua parte: ${formatBRL(s.amountCents)}.${payeeName ? ` Pague a ${payeeName}.` : ''}`,
       });
     }
     return c.json({ charge: (await viewCharges([await findCharge(id)]))[0] }, 201);
@@ -183,9 +191,11 @@ finance.patch('/charges/:id', async (c) => {
     totalCents: cents.optional(),
     division: sharesInput.optional(),
     tagIds: tagIds.optional(),
+    payeeId: z.number().int().positive().nullable().optional(),
     // Com pagamentos feitos, mudar valor ou divisão exige confirmar: o que foi pago vira crédito.
     releasePayments: z.boolean().optional(),
   }));
+  await checkPayee(body.payeeId);
   let released = 0;
   try {
     await tx(async () => {
@@ -206,12 +216,13 @@ finance.patch('/charges/:id', async (c) => {
       }
       if (body.tagIds) await setChargeTags(charge.id, body.tagIds);
       await run(
-        `UPDATE charges SET title = ?, description = ?, icon = ?, store_id = ?, due_date = ? WHERE id = ?`,
+        `UPDATE charges SET title = ?, description = ?, icon = ?, store_id = ?, due_date = ?, payee_id = ? WHERE id = ?`,
         body.title ?? charge.title,
         body.description === undefined ? charge.description : body.description,
         body.icon ?? charge.icon,
         body.store === undefined ? charge.store_id : await storeId(body.store),
         body.dueDate === undefined ? charge.due_date : body.dueDate,
+        body.payeeId === undefined || charge.kind === 'fixa' ? charge.payee_id : body.payeeId,
         charge.id);
     });
   } catch (err) {
